@@ -22,6 +22,64 @@ docker compose -f docker-compose.dev.yml up --build
 ```
 Finally, visit [localhost:5173](http://localhost:5173).
 
+For the production build (nginx on [localhost:8080](http://localhost:8080)):
+```sh
+docker compose up --build
+```
+
+## **Local Development**
+
+Requires Racket 9.x and Node 20+.
+
+```sh
+raco pkg install --auto redex-lib web-server-lib hosted-minikanren
+racket racket-server/src/app.rkt            # API on :5000
+
+cd frontend
+npm install
+API_URL=http://localhost:5000 npm run dev   # UI on :5173
+```
+
+### Tests
+
+```sh
+raco test racket-server/tests/test-all.rkt  # semantics, reification, API
+cd frontend && npm test                     # printer, patching, tree helpers
+npm run lint && npx tsc                     # lint and type-check
+```
+
+## **How It Works**
+
+The Racket server is stateless. `POST /init` parses and checks a program and
+returns its initial tree plus a *token*: the serialized program term. `POST /step`
+takes a token, a model id and a step count and returns, for each step, the rule
+that fired and a list of `{path, node}` patches against the previous tree, plus
+the token for the new frontier. The client keeps the history, prefetches ahead
+of the cursor, and applies patches so unchanged subtrees are shared between
+steps (which is also what lets nodes animate between steps).
+
+Tree encodings are memoized on subterm identity, so after a reduction only the
+rewritten part of the tree is re-encoded. Each goal-state carries its reified
+"current answer", computed natively in `reification.rkt`.
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `GET /models` | | `[{id, label}]` |
+| `POST /init` | `{text}` | `{html, queryVars, tree, token}` |
+| `POST /step` | `{token, model, count}` | `{steps: [{rule, patches}], token, done}` |
+
+### Adding a reduction relation
+
+1. Write the relation in `racket-server/src/reduction-relations/` over the
+   language `L` in `definitions.rkt`, and export
+   `step-once : p -> (listof (list rule-name p))`
+   (`apply-reduction-relation/tag-with-names`).
+2. Register it in the `models` list in `racket-server/src/app.rkt`.
+
+It then appears in the UI's semantics menu. If it introduces new tree forms,
+add a case to `encode*` in `encode.rkt` and a node type in `frontend/src/types.ts`
+and `frontend/src/lib/drawNode.ts`.
+
 ## **Configuration**
 
 The Docker images expect an amd64 platform. Users on Apple Silicon or other arm64 based architectures,
