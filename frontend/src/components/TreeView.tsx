@@ -118,6 +118,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
     };
 
     const t = d3.transition().duration(animMs).ease(d3.easeCubicOut);
+    const gone = d3.transition().duration(animMs * 0.35).ease(d3.easeLinear);
     const active = activePath(tree);
     const link = d3.linkVertical<unknown, Point>().x((p) => p.x).y((p) => p.y);
     const linkPath = (s: Point, d: Point) => link({ source: s, target: d } as never) ?? '';
@@ -135,7 +136,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
             })
             .style('opacity', 0),
         (update) => update,
-        (exit) => exit.transition(t).style('opacity', 0).remove(),
+        (exit) => exit.transition(gone).style('opacity', 0).remove(),
       )
       .attr('class', (l) => `link ${active.has(l.target.data) ? `active-${active.get(l.target.data)}` : ''}`)
       .transition(t)
@@ -162,7 +163,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
             .on('mousemove', (e, d) => setHover({ node: d.data, x: e.clientX, y: e.clientY }))
             .on('mouseleave', () => setHover(null)),
         (update) => update,
-        (exit) => exit.transition(t).style('opacity', 0).remove(),
+        (exit) => exit.transition(gone).style('opacity', 0).remove(),
       )
       .attr('class', (d) => `node ${d.data.state || 'id' in d.data ? 'clickable' : ''}`)
       .each(function (d) {
