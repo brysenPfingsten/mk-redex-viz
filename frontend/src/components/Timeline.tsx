@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import type { Step } from '../types';
 
-export const SPEEDS = [1, 2, 5, 10, 25] as const;
+/** Delays between steps while playing, in milliseconds. */
+export const DELAYS = [40, 100, 250, 500, 1000, 2000] as const;
 
 interface Props {
   steps: Step[];
@@ -11,14 +12,14 @@ interface Props {
   fetching: boolean;
   seeking: boolean;
   playing: boolean;
-  speed: number;
+  delay: number;
   onGoTo: (i: number) => void;
   onPrev: () => void;
   onNext: () => void;
   onPrevAnswer: () => void;
   onNextAnswer: () => void;
   onTogglePlay: () => void;
-  onSpeed: (s: number) => void;
+  onDelay: (ms: number) => void;
 }
 
 function Icon({ d }: { d: string }) {
@@ -82,10 +83,10 @@ export function Timeline(p: Props) {
         <button onClick={() => p.onGoTo(p.steps.length - 1)} disabled={p.cursor === p.steps.length - 1} title="Last computed step (End)" aria-label="Last computed step">
           <Icon d={ICONS.last} />
         </button>
-        <select className="speed" value={p.speed} onChange={(e) => p.onSpeed(Number(e.target.value))} title="Playback speed (steps per second)">
-          {SPEEDS.map((s) => (
-            <option key={s} value={s}>
-              {s}/s
+        <select className="speed" value={p.delay} onChange={(e) => p.onDelay(Number(e.target.value))} title="Delay between steps while playing">
+          {DELAYS.map((ms) => (
+            <option key={ms} value={ms}>
+              {ms < 1000 ? `${ms}ms` : `${ms / 1000}s`}
             </option>
           ))}
         </select>

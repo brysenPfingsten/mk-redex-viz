@@ -4,7 +4,7 @@ import { CodeEditor } from './components/CodeEditor';
 import { Help } from './components/Help';
 import { Inspector } from './components/Inspector';
 import { SplitPane } from './components/SplitPane';
-import { SPEEDS, Timeline } from './components/Timeline';
+import { DELAYS, Timeline } from './components/Timeline';
 import { TreeView, type TreeViewHandle } from './components/TreeView';
 import { useRun } from './hooks/useRun';
 import { examples } from './lib/examples';
@@ -43,7 +43,7 @@ export default function App() {
   const [dark, setDark] = usePersisted('dark', false);
   const [code, setCode] = usePersisted('code', examples[0].code);
   const [modelId, setModelId] = usePersisted('model', 'microKanren');
-  const [speed, setSpeed] = usePersisted<number>('speed', 2);
+  const [delay, setDelay] = usePersisted<number>('delay', 500);
   const [follow, setFollow] = usePersisted('follow', true);
   const [inspectorOpen, setInspectorOpen] = usePersisted('inspector', true);
   const [models, setModels] = useState<Model[]>(FALLBACK_MODELS);
@@ -112,9 +112,9 @@ export default function App() {
       setPlaying(false);
       return;
     }
-    const t = setInterval(run.next, 1000 / speed);
+    const t = setInterval(run.next, delay);
     return () => clearInterval(t);
-  }, [playing, speed, atEnd, run.next]);
+  }, [playing, delay, atEnd, run.next]);
 
   useEffect(() => {
     if (!running) return;
@@ -143,7 +143,7 @@ export default function App() {
   }, [running, run, setInspectorOpen]);
 
   const answers = step ? answerStates(step.tree) : [];
-  const animMs = playing ? Math.min(320, 800 / speed) : 320;
+  const animMs = playing ? Math.min(320, 0.8 * delay) : 320;
   const error = s.error;
 
   const tree = running && step && (
@@ -285,7 +285,7 @@ export default function App() {
           fetching={running.fetching}
           seeking={running.seek !== null}
           playing={playing}
-          speed={speed}
+          delay={delay}
           onGoTo={(i) => {
             setPlaying(false);
             run.goTo(i);
@@ -307,7 +307,7 @@ export default function App() {
             run.nextAnswer();
           }}
           onTogglePlay={() => setPlaying((p) => !p)}
-          onSpeed={(v) => setSpeed(SPEEDS.includes(v as (typeof SPEEDS)[number]) ? v : 2)}
+          onDelay={(v) => setDelay(DELAYS.includes(v as (typeof DELAYS)[number]) ? v : 500)}
         />
       )}
     </div>
