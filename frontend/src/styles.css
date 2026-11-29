@@ -253,6 +253,7 @@ button.icon { width: 30px; padding: 0; display: inline-grid; place-items: center
   height: auto; border: 0; background: none; padding: 2px 4px; text-align: left;
   display: inline-flex; align-items: flex-start; flex-wrap: wrap;
 }
+.trail button > span, .diseq-pair > span { white-space: pre; }
 .answer-card {
   display: flex; gap: 10px; width: 100%; height: auto; text-align: left;
   padding: 8px; margin-bottom: 6px; align-items: flex-start;
