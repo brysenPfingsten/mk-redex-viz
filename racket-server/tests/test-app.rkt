@@ -36,7 +36,31 @@ EOF
 ;; Round-trip through JSON so the comparison sees what the client sees.
 (define (wire js) (string->jsexpr (jsexpr->string js)))
 
+(define FISH "(defrel (same x y) (== x y))\n(run* (q) (conde [(same q 'cat)] [(same q 'dog)] [(== q 'fish)]))")
+
+;; final-tree : string string -> jsexpr
+;; Purpose: The tree a program ends with under a model, rebuilt from patches.
+(define (final-tree text model)
+  (define init (wire (init-program text)))
+  (let loop ([tree (hash-ref init 'tree)] [token (hash-ref init 'token)])
+    (define r (wire (step-program token model 500)))
+    (define tree^ (for*/fold ([t tree]) ([s (hash-ref r 'steps)] [p (hash-ref s 'patches)])
+                    (apply-patch t (hash-ref p 'path) (hash-ref p 'node))))
+    (if (hash-ref r 'done) tree^ (loop tree^ (hash-ref r 'token)))))
+
+;; stream-types : jsexpr -> (listof string)
+(define (stream-types t)
+  (cons (hash-ref t 'type)
+        (match (hash-ref t 'children '())
+          [(cons c _) (stream-types c)]
+          ['() '()])))
+
 (define-test-suite APP
+  (test-case "every model ends a finished run with one Answer node per answer"
+    (for ([m models])
+      (check-equal? (stream-types (final-tree FISH (model-id m))) '("Answer" "Answer" "Answer") (model-id m))
+      (check-equal? (stream-types (final-tree "(run* (q) (== q 1))" (model-id m))) '("Answer") (model-id m))))
+
   (test-case "check reports the location of a problem as a character range"
     (check-equal? (check-program "(run* (q) (== q 1))") (hasheq 'ok #t))
     (define unclosed (check-program "(run* (q) (== q 1)"))

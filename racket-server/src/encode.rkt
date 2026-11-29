@@ -10,7 +10,8 @@
          query-var-names)
 
 ;; make-encoder : natural -> (e -> jsexpr)
-;; Purpose: Encodes search trees as JSON for n query variables.
+;; Purpose: Encodes search trees as JSON for n query variables. Every answer,
+;;          including a final success the semantics leaves bare, is an Answer node.
 (define (make-encoder n)
   (define (state->json σ)
     (match-define (list 'state sub dis c trail o) σ)
@@ -32,11 +33,17 @@
                                 (list i v)))]
       [(_ _) node^]))
 
+  ;; The answer stream: a success standing alone there is the stream's last answer.
+  (define (encode-stream e)
+    (match e
+      [(list '⊤ (and σ (list 'state _ ...))) (with-state (hasheq 'type "Answer") σ)]
+      [_ (encode e)]))
+
   (define (encode e)
     (match e
       ['() (hasheq 'type "Empty")]
       [(list (list '⊤ σ) '+ '()) (with-state (hasheq 'type "Answer") σ)]
-      [(list (list '⊤ σ) '+ s) (with-state (hasheq 'type "Answer" 'children (list (encode s))) σ)]
+      [(list (list '⊤ σ) '+ s) (with-state (hasheq 'type "Answer" 'children (list (encode-stream s))) σ)]
       [(list '∂ s maybe-σ) (hash-set* (encode s) 'partial #t 'hasAnswer (and maybe-σ #t))]
       [(list 'proceed (list goal σ))
        (with-state (hasheq 'type "Proceed" 'goal (goal->json goal)) σ)]
@@ -46,7 +53,7 @@
       [(list s '× g) (hasheq 'type "Conjunction" 'children (list (encode s) (goal->json g)))]
       [(list g (and σ (list 'state _ ...))) (with-state (goal->json g) σ)]))
 
-  encode)
+  encode-stream)
 
 ;; goal->json : g -> jsexpr
 (define (goal->json g)

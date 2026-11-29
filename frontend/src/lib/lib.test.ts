@@ -91,14 +91,6 @@ describe('tree helpers', () => {
     expect(answerStates(t).map((s) => s.id)).toEqual(['s1', 's2']);
   });
 
-  it('counts a bare success ending the answer stream', () => {
-    const t: TreeNode = {
-      type: 'Answer', state: state('s1'),
-      children: [{ type: 'Answer', state: state('s2'), children: [{ type: 'Succeed', state: state('s3') }] }],
-    };
-    expect(answerStates(t).map((s) => s.id)).toEqual(['s1', 's2', 's3']);
-  });
-
   it('learns names from fresh nodes, keeping query names plain', () => {
     const t: TreeNode = {
       type: 'Fresh', id: 'f0', vars: ['q'], binds: [[0, 'q']],

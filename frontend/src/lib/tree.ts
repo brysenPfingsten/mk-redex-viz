@@ -202,19 +202,14 @@ export function applyPatches(tree: TreeNode, patches: Patch[]): { tree: TreeNode
   return { tree: patches.reduce((t, p) => setAt(t, p.path, p.node), tree), changed };
 }
 
-/**
- * The states of the answers found so far, in order. A bare success at the end
- * of the answer stream is the last answer of a finished run.
- */
+/** The states of the answers found so far, in order. */
 export function answerStates(tree: TreeNode): State[] {
   const out: State[] = [];
   let node: TreeNode | undefined = tree;
-  if (node.type === 'Succeed' && node.state) return [node.state];
   while (node && node.type === 'Answer') {
     if (node.state) out.push(node.state);
     node = node.children?.[0];
   }
-  if (node?.type === 'Succeed' && node.state) out.push(node.state);
   return out;
 }
 
