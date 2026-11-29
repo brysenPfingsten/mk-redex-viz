@@ -1,129 +1,99 @@
-#lang racket
-(require redex)
-(require "definitions.rkt")
-(provide reify term->mk mk->json reified?
-         generate-fresh-names generate-query-vars
-         make-unify/disequality-clause prepare-minikanren-namespace
-         process-reify-result)
+#lang racket/base
+;; Reifies a state's query variables the way miniKanren's run* prints them.
+(require racket/match
+         racket/list
+         redex/reduction-semantics
+         (only-in "definitions.rkt" unify)
+         "terms.rkt")
 
-;; Purpose: Converts a redex term to a miniKanren term
-(define-metafunction L
-  term->mk : t -> any
-  [(term->mk (t_1 : t_2)) (list->list (t_1 : t_2))]
-  [(term->mk empty) '()]
-  [(term->mk c) ,(string->symbol (string-append "_" (number->string (term c))))]
-  [(term->mk (sym string)) (quote ,(string->symbol (term string)))]
-  [(term->mk (nat natural)) natural]
-  [(term->mk t) t])
+(provide reify
+         reified->jsexpr
+         walk*
+         (struct-out reified))
 
-;; Purpose: Converts a redex list to a racket list
-(define-metafunction L
-  list->list : any -> any
-  [(list->list empty) '()]
-  [(list->list (t_1 : t_2))
-   (cons (term->mk t_1)
-         (list->list t_2))]
-  [(list->list t) (term->mk t)])
+;; value  : term, with rvar structs in place of fresh logic variables
+;; diseqs : (listof (listof (list term term))), one inner list per =/= constraint
+(struct reified (value diseqs) #:transparent)
 
+(define (lvar? t) (exact-nonnegative-integer? t))
 
-;; Any -> Boolean
-;; True if the given arg is of the form '_.n, False otherwise
-(define (reified? r)
-  (and (symbol? r)
-       (let ([s (symbol->string r)])
-         (and (>= (string-length s) 2)
-              (char=? (string-ref s 0) #\_)
-              (char=? (string-ref s 1) #\.)))))
+(define (walk t sub)
+  (if (lvar? t)
+      (match (assv t sub)
+        [(list _ v) (walk v sub)]
+        [#f t])
+      t))
 
+(define (walk* t sub)
+  (define v (walk t sub))
+  (if (model-pair? v)
+      (list (walk* (car v) sub) ': (walk* (caddr v) sub))
+      v))
 
-;; Any -> Any
-;; Purpose: Converts the mk terms to JSON
-(define (mk->json expr)
-  (match expr
-    [ref #:when (reified? ref) (symbol->string ref)]
-    [sym #:when (symbol? sym) (hasheq 'sym (symbol->string sym))]
-    [nat #:when (natural? nat) (hasheq 'num nat)]
-    [(cons t1 t2) (cons (mk->json t1) (mk->json t2))]
-    [_ expr]))
-
-;; Nat -> Symbol
-;; Purpose: Prefixes the given number with an underscore and makes it a symbol.
-;;          Used to transform logic vars (nats) into a form that can be used by mk.
-(define (underscore-symbol n)
-  (string->symbol (string-append "_" (number->string n))))
-
-
-;; Nat -> (ListOf Symbol)
-;; Purpose: Generates the list '(_1 _2 ... _c-1)
-(define (generate-fresh-names c)
-  (map underscore-symbol (range 1 c)))
-
-
-;; Nat -> (ListOf Symbol)
-;; Purpose: Generates a list of n random symbols
-(define (generate-query-vars n)
-  (for/list ([_ (in-range n)]) (gensym)))
-
-
-;; (ListOf Symbol) Nat (PairOf Term Term) -> (List Symbol Term Term)
-;; Purpose: Creates a quoted equation unifying the given pair
-(define (make-unify/disequality-clause query-vars n pair operator)
-  (let* ([l      (car pair)]
-         [r      (cadr pair)]
-         [lhs    (if (< l n)
-                     (list-ref query-vars l)
-                     (underscore-symbol l))]
-         [rhs    (if (and (number? r) (< r n))
-                     (list-ref query-vars r)
-                     (term (term->mk ,r)))])
-    (list operator lhs rhs)))
-
-
-;; -> Namespace
-;; Purpose: Creates a namespace with miniKanren required
-(define (prepare-minikanren-namespace)
-  (let ([ns (make-base-namespace)])
-    (parameterize ([current-namespace ns])
-      (namespace-require 'hosted-minikanren))
-    ns))
-
-
-;; namespace (ListOf Symbol) (ListOf Symbol) (List Symbol Term Term) -> Symbol or (ListOf Term)
-;; Purpose: Constructs the mk program and runs it in the given namespace
-(define (run-in-namespace ns query-vars fresh-names unify-clauses)
-  (car (eval `(run* ,query-vars
-                    (fresh ,fresh-names
-                           ,@unify-clauses))
-             ns)))
-
-;; (T -> R) Pair<T> -> List<R>
-;; Purpose: map but for pairs
-(define (map/pair f p)
-  (match p
-    [(cons a d) (cons (f a) (map/pair f d))]
-    [_          (list (f p))]))
-
-;; Symbol or (ListOf Term) -> JSON
-;; Purpose: post-process the raw result into JSON
-(define (process-reify-result result)
+;; Logic variables of a (walked) term, left to right, without duplicates.
+(define (term-vars t [acc '()])
   (cond
-    [(list? result) (map process-reify-result result)]
-    [(pair? result) (map/pair process-reify-result result)]
-    [else (mk->json result)]))
+    [(lvar? t) (if (memv t acc) acc (append acc (list t)))]
+    [(model-pair? t) (term-vars (caddr t) (term-vars (car t) acc))]
+    [else acc]))
 
+;; Replace logic variables by the reified names in `names` (an assv list).
+(define (rename t names)
+  (cond
+    [(lvar? t) (rvar (cdr (assv t names)))]
+    [(model-pair? t) (list (rename (car t) names) ': (rename (caddr t) names))]
+    [else t]))
 
-;; Sub Dis Nat Nat -> JSON
-;; Purpose: Reifies the given sub with logic variables up to c-1 using n query variables
-(define (reify sub dis c n)
-  (let* ([fresh-names    (generate-fresh-names c)]
-          [query-vars    (generate-query-vars n)]
-          [unify-clauses (map (λ (p) (make-unify/disequality-clause query-vars n p '==)) sub)]
-          [diseq-clauses (map (λ (p) (make-unify/disequality-clause query-vars n p '=/=)) dis)]
-          [clauses       (append unify-clauses diseq-clauses)]
-          [ns            (prepare-minikanren-namespace)]
-          [raw-result    (run-in-namespace ns
-                                          query-vars
-                                          fresh-names
-                                          ;; NOTE: The extra unify is for when both are empty so body of fresh has something
-                                          (if (empty? clauses) (list '(== 1 1)) clauses))])
-    (process-reify-result raw-result)))
+;; The bindings `unify` would add to `sub` to make t1 and t2 equal:
+;;   'never  if they can never be equal (the constraint is satisfied for good),
+;;   '()     if they are already equal (the constraint is violated),
+;;   a list of (var term) pairs otherwise.
+(define (diseq-extension t1 t2 sub)
+  (define sub^ (term (unify ,(walk t1 sub) ,(walk t2 sub) ,sub)))
+  (if (not sub^)
+      'never
+      (take sub^ (- (length sub^) (length sub)))))
+
+;; reify : sub dis natural -> reified
+;; n is the number of query variables (logic variables 0 .. n-1). Disequalities
+;; that can never be violated, or that mention variables outside the answer,
+;; are dropped, as are constraints subsumed by others.
+(define (reify sub dis n)
+  (define query (if (= n 1)
+                    (walk* 0 sub)
+                    (for/foldr ([acc 'empty]) ([i (in-range n)])
+                      (list (walk* i sub) ': acc))))
+  (define vars (term-vars query))
+  (define names (for/list ([v vars] [i (in-naturals)]) (cons v i)))
+
+  (define constraints
+    (for*/list ([d dis]
+                [ext (in-value (diseq-extension (car d) (cadr d) sub))]
+                #:unless (eq? ext 'never)
+                #:unless (null? ext)
+                [pairs (in-value (for/list ([p ext])
+                                   (list (walk* (car p) sub) (walk* (cadr p) sub))))]
+                #:when (for/and ([p pairs])
+                         (for/and ([v (term-vars (cadr p) (term-vars (car p)))])
+                           (memv v vars))))
+      (sort-pairs (for/list ([p pairs]) (list (rename (car p) names) (rename (cadr p) names))))))
+
+  (reified (rename query names) (remove-subsumed (remove-duplicates constraints))))
+
+;; Order the pairs within a constraint deterministically.
+(define (sort-pairs pairs)
+  (sort pairs string<? #:key (λ (p) (format "~s" p)) #:cache-keys? #t))
+
+;; Drop any constraint that is a strict superset of another (it is implied).
+(define (remove-subsumed cs)
+  (for/list ([c cs]
+             #:unless (for/or ([c2 cs])
+                        (and (not (equal? c c2))
+                             (for/and ([p c2]) (member p c)))))
+    c))
+
+(define (reified->jsexpr r)
+  (hasheq 'value (term->jsexpr (reified-value r))
+          'diseqs (for/list ([c (reified-diseqs r)])
+                    (for/list ([p c])
+                      (list (term->jsexpr (car p)) (term->jsexpr (cadr p)))))))

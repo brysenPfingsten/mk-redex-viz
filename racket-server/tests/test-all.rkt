@@ -3,8 +3,7 @@
 (require "./test-app.rkt"
          "./test-reification.rkt"
          "./test-syntax-checking.rkt"
-         "./test-zipper.rkt"
-         "./test-metafunctions.rkt"
+         "./test-encode.rkt"
          "./test-transpiler.rkt"
          "./test-disequality.rkt"
          "./test-reduction-relations.rkt"
@@ -14,8 +13,7 @@
   APP
   REIFICATION
   SYNTAX-CHECKER
-  ZIPPER
-  METAFUNCTIONS
+  ENCODE
   TRANSPILER
   DISEQUALITY
   RED

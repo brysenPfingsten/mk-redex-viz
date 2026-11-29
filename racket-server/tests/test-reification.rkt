@@ -1,218 +1,133 @@
 #lang racket
+(require rackunit
+         redex/reduction-semantics
+         "../src/definitions.rkt"
+         "../src/terms.rkt"
+         "../src/reification.rkt"
+         "../src/transpiler.rkt"
+         (prefix-in mmk: "../src/reduction-relations/reduction-relations.rkt"))
 
-(require "../src/definitions.rkt"
-         "../src/reification.rkt")
-(require redex rackunit)
-(require rackunit/text-ui)
+(provide REIFICATION)
 
-(define L1 (term ("t" : ("e" : ("s" : ("t" : empty))))))
-(define L2 (term ("t" : ("e" : ("s" : "t")))))
-(define L3 (term ("string" : (empty : ((sym "symbol") : ((nat 1) : (#t : empty)))))))
-(define STRING "miniKanren")
-(define TRUE #t)
-(define FALSE #f)
-(define MT (term empty))
-(define SYMBOL (term (sym "miniKanren")))
-(define NAT (term (nat 1)))
-(define LOGIC-VAR 5)
+;; reified->sexp: reified -> s-expression, e.g. (_.0 (=/= ((_.0 cat))))
+(define (term->sexp t)
+  (match t
+    [(rvar n) (string->symbol (format "_.~a" n))]
+    ['empty '()]
+    [(list 'sym s) (string->symbol s)]
+    [(list 'nat n) n]
+    [(? model-pair?) (cons (term->sexp (car t)) (term->sexp (caddr t)))]
+    [_ t]))
 
-(define-test-suite
-  TERM->MK
-  (test-case "All Example Redex Terms Are Terms"
-             (check-true (redex-match? L t L1))
-             (check-true (redex-match? L t L2))
-             (check-true (redex-match? L t L3))
-             (check-true (redex-match? L t STRING))
-             (check-true (redex-match? L t TRUE))
-             (check-true (redex-match? L t FALSE))
-             (check-true (redex-match? L t MT))
-             (check-true (redex-match? L t SYMBOL))
-             (check-true (redex-match? L t NAT))
-             (check-true (redex-match? L t LOGIC-VAR)))
+(define (reified->sexp r)
+  (define v (term->sexp (reified-value r)))
+  (if (null? (reified-diseqs r))
+      v
+      (list v (cons '=/= (for/list ([c (reified-diseqs r)])
+                           (for/list ([p c]) (map term->sexp p)))))))
 
-  (test-case "Primitives Are Converted Correctly"
-             (check-equal? (term (term->mk ,STRING)) "miniKanren")
-             (check-equal? (term (term->mk ,TRUE)) #t)
-             (check-equal? (term (term->mk ,FALSE)) #f)
-             (check-equal? (term (term->mk ,MT)) ''())
-             (check-equal? (term (term->mk ,SYMBOL)) ''miniKanren)
-             (check-equal? (term (term->mk ,NAT)) 1)
-             (check-equal? (term (term->mk ,LOGIC-VAR)) '_5))
+;; oracle: sub dis natural -> s-expression
+;; Purpose: The answer hosted-minikanren gives for the same constraints.
+(define mk-ns
+  (let ([ns (make-base-namespace)])
+    (parameterize ([current-namespace ns]) (namespace-require 'hosted-minikanren))
+    ns))
 
-  (test-case "List Are Converted Correctly"
-             (check-equal? (term (term->mk ,L1))
-                           '(cons "t" (cons "e" (cons "s" (cons "t" '())))))
-             (check-equal? (term (term->mk ,L2))
-                           '(cons "t" (cons "e" (cons "s" "t" ))))
-             (check-equal? (term (term->mk ,L3))
-                           '(cons "string" (cons '() (cons 'symbol (cons 1 (cons #t '()))))))))
+(define (var-name c) (string->symbol (format "v~a" c)))
 
-(define REIFIED '_.0)
-(define SYMBOL1 'miniKanren)
-(define NATURAL1 1)
-(define MT1 '())
-(define STRING1 "miniKanren")
-(define BOOL1 #t)
-(define BOOL2 #f)
-(define L4 (list REIFIED SYMBOL1 NATURAL1 MT1 STRING1 BOOL1 BOOL2))
+(define (term->mk t)
+  (match t
+    [(? exact-nonnegative-integer?) (var-name t)]
+    ['empty ''()]
+    [(list 'sym s) `',(string->symbol s)]
+    [(list 'nat n) n]
+    [(? model-pair?) `(cons ,(term->mk (car t)) ,(term->mk (caddr t)))]
+    [_ t]))
 
-(define-test-suite
-  MK->JSON
-  (test-case "Reified Variables Are Properly Detected"
-             (check-true (reified? '_.0))
-             (check-true (reified? '_.1351)))
+(define (all-vars t)
+  (cond [(exact-nonnegative-integer? t) (list t)]
+        [(model-pair? t) (append (all-vars (car t)) (all-vars (caddr t)))]
+        [else '()]))
 
-  (test-case "Non-Reified Variables Are Properly Detected"
-             (check-false (reified? "String"))
-             (check-false (reified? '_!a))
-             (check-false (reified? #true)))
+(define (oracle sub dis n)
+  (define vars (remove-duplicates
+                (append (range n)
+                        (append-map (λ (p) (append (all-vars (car p)) (all-vars (cadr p)))) sub)
+                        (append-map (λ (p) (append (all-vars (car p)) (all-vars (cadr p)))) dis))))
+  (define out (if (= n 1) (var-name 0) `(list ,@(map var-name (range n)))))
+  (define result
+    (eval `(run* (out)
+             (fresh ,(map var-name vars)
+               (== out ,out)
+               ,@(for/list ([p sub]) `(== ,(term->mk (car p)) ,(term->mk (cadr p))))
+               ,@(for/list ([p dis]) `(=/= ,(term->mk (car p)) ,(term->mk (cadr p))))))
+          mk-ns))
+  (car result))
 
-  (test-case "Primitives Are Converted To JSON Correctly"
-             (check-equal? (mk->json REIFIED) "_.0")
-             (check-equal? (mk->json SYMBOL1) (hasheq 'sym "miniKanren"))
-             (check-equal? (mk->json NATURAL1) (hasheq 'num 1))
-             (check-equal? (mk->json MT1) '())
-             (check-equal? (mk->json STRING1) "miniKanren")
-             (check-equal? (mk->json BOOL1) #t)
-             (check-equal? (mk->json BOOL2) #f))
+(define (normalise s)
+  (match s
+    [(list v (cons '=/= cs))
+     (list v (cons '=/= (sort (map (λ (c) (sort c string<? #:key ~s)) cs) string<? #:key ~s)))]
+    [_ s]))
 
-  (test-equal? "Lists Are Converted to JSON Correctly"
-               (mk->json L4)
-               (list "_.0" #hasheq((sym . "miniKanren")) #hasheq((num . 1)) '() "miniKanren" #t #f)))
+;; states-of: program -> (listof (list sub dis))
+;; Purpose: Every state that appears while stepping the program.
+(define (states-of prog)
+  (define seen (mutable-set))
+  (let loop ([p prog] [fuel 400])
+    (let collect ([t (car p)])
+      (match t
+        [(list 'state sub dis _ ...) (set-add! seen (list sub dis))]
+        [(? list?) (for-each collect t)]
+        [_ (void)]))
+    (match (mmk:step-once p)
+      [(cons (list _ p^) _) #:when (> fuel 0) (loop p^ (sub1 fuel))]
+      [_ (void)]))
+  (set->list seen))
 
-(define SUB1
-  `((0 1)
-    (1 2)
-    (2 3)))
+(define PROGRAMS
+  '(((defrel (appendo l s out)
+       (conde [(== l '()) (== s out)]
+              [(fresh (a d res) (== l (cons a d)) (== out (cons a res)) (appendo d s res))]))
+     (run* (q r) (appendo q r '(a b c))))
+    ((defrel (membero x l)
+       (fresh (a d)
+         (== l (cons a d))
+         (conde [(== a x)] [(=/= a x) (membero x d)])))
+     (run* (q) (fresh (y z) (== q (list y z)) (=/= y 'cat) (membero 'dog (list y z 'dog)))))
+    ((run* (q) (fresh (x y) (=/= (cons x y) q) (== q (cons 1 y)))))
+    ((run* (q) (fresh (a b) (== q `(,a . ,b)) (=/= a "str") (=/= b #t))))))
 
-(define SUB2
-  '((0 (sym "hello"))
-    (1 "hello")
-    (2 (nat 43110))
-    (3 #t)
-    (4 #f)))
+(define-test-suite REIFICATION
+  (test-case "reification of hand-written states"
+    (check-equal? (reified->sexp (reify '((0 (sym "cat"))) '() 1)) 'cat)
+    (check-equal? (reified->sexp (reify '((0 ((sym "a") : 1))) '() 1)) '(a . _.0))
+    (check-equal? (reified->sexp (reify '() '((0 (sym "cat"))) 1)) '(_.0 (=/= ((_.0 cat)))))
+    (check-equal? (reified->sexp (reify '() '(((sym "cat") 0)) 1)) '(_.0 (=/= ((_.0 cat)))))
+    (check-equal? (reified->sexp (reify '((1 (0 : empty))) '() 1)) '_.0)
+    (check-equal? (reified->sexp (reify '((0 (1 : empty))) '() 2)) '((_.0) _.0))
+    (check-equal? (reified->sexp (reify '((0 (nat 1)) (1 #t)) '() 2)) '(1 #t))
+    (check-equal? (reified->sexp (reify '((0 ("hi" : (#f : empty)))) '() 1)) '("hi" #f))
+    (check-equal? (reified->sexp (reify '() '((5 (sym "bear"))) 1)) '_.0)
+    (check-equal? (reified->sexp (reify '((0 (sym "cat"))) '((0 (sym "dog"))) 1)) 'cat))
 
-(define SUB3
-  '((0 (1 : (2 : (3 : empty))))
-    (1 (nat 1))
-    (2 (nat 2))
-    (3 (nat 3))))
+  (test-case "agrees with hosted-minikanren on every state of several programs"
+    (for* ([src PROGRAMS]
+           [p (in-value (let-values ([(p _) (parse-prog src)]) p))]
+           [n (in-value (length (cadr (car (car p)))))]
+           [st (states-of p)])
+      (match-define (list sub dis) st)
+      (check-equal? (normalise (reified->sexp (reify sub dis n)))
+                    (normalise (oracle sub dis n))
+                    (format "sub=~s dis=~s" sub dis))))
 
-(define QUERY-VARS '(q r s t u v))
+  (test-case "JSON encoding keeps improper tails"
+    (check-equal? (reified->jsexpr (reify '((0 ((sym "a") : 1))) '() 1))
+                  (hasheq 'value (hasheq 'k "list"
+                                         'items (list (hasheq 'k "sym" 'v "a"))
+                                         'tail (hasheq 'k "rvar" 'v 0))
+                          'diseqs '()))))
 
-(define-test-suite
-  REIFICATION-HELPERS
-  (test-case "Fresh Variables Are Generated Correctly"
-             (check-equal? (generate-fresh-names 5) '(_1 _2 _3 _4))
-             (check-equal? (generate-fresh-names 1) '())
-             (check-equal? (generate-fresh-names 0) '()))
-
-  (test-true "Query Variables Are All Symbols"
-             (andmap symbol? (generate-query-vars 10)))
-  (test-case "Query Variables Are Generated Randomly"
-             (check-not-equal? (generate-query-vars 10)
-                               (generate-query-vars 10)))
-  (test-case "The Proper Number Of Query Variables Are Generated"
-             (check-equal? (length (generate-query-vars 10)) 10)
-             (check-equal? (length (generate-query-vars 1)) 1)
-             (check-equal? (length (generate-query-vars 0)) 0))
-
-  (test-case "First n Logic Vars Become Corresponding Query Var"
-             (check-equal? (make-unify/disequality-clause QUERY-VARS 6 (list 0 5) '==)
-                           '(== q v))
-             (check-equal? (make-unify/disequality-clause QUERY-VARS 6 (list 1 4) '==)
-                           '(== r u)))
-  (test-equal? "Logic Vars >= n Are Underscored"
-               (make-unify/disequality-clause '() 0 (list 0 1) '==)
-               '(== _0 _1))
-  (test-case "Primitives Are Turned Into Equations Correctly"
-             (check-equal? (make-unify/disequality-clause '() 0 (list 0 '(sym "symbol")) '==)
-                           '(== _0 'symbol))
-             (check-equal? (make-unify/disequality-clause '() 0 (list 1 '(nat 99)) '==)
-                           '(== _1 99))
-             (check-equal? (make-unify/disequality-clause '() 0 (list 2 "string") '==)
-                           '(== _2 "string"))
-             (check-equal? (make-unify/disequality-clause '() 0 (list 3 #t) '==)
-                           '(== _3 #t))
-             (check-equal? (make-unify/disequality-clause '() 0 (list 3 'empty) '==)
-                           '(== _3 '())))
-  (test-equal? "List Are Turned Into Equations Correctly"
-               (make-unify/disequality-clause '(q) 1 (list 0 L3) '==)
-               '(== q (cons "string" (cons '() (cons 'symbol (cons 1 (cons #t '())))))))
-
-  (test-case "Generated Namespace Contains run*, fresh, and =="
-             (define mapped-syms (namespace-mapped-symbols (prepare-minikanren-namespace)))
-             (check-not-false (member 'run* mapped-syms))
-             ;TODO: (check-not-false (member 'fresh mapped-syms))
-             (check-not-false (member '== mapped-syms)))
-
-  (test-equal? "MK Lists Are Converted To JSON Properly"
-               (process-reify-result (list "string" 'symbol 1 #t '()))
-                             (list "string" (hasheq 'sym "symbol") (hasheq 'num 1) #t '()))
-  (test-case "MK Terms Are Converted To JSON Properly"
-             (check-equal? (process-reify-result '_.0) "_.0")
-             (check-equal? (process-reify-result 'mk) (hasheq 'sym "mk"))))
-
-(define-test-suite
-  DISEQUALITY
-
-  (test-equal? "Empty substitution disequality constraint not on query variable"
-                (reify '() '((1 (sym "bear"))) 2 1)
-                "_.0")
-  (test-equal? "Empty substitution empty disequality store"
-               (reify '() '() 1 1)
-               "_.0")
-  )
-
-(define/provide-test-suite
-  REIFICATION
-  #:before (thunk (display "Running Tests For Reification...\n"))
-  #:after (thunk (display "Finished Tests For Reification.\n"))
-
-  TERM->MK
-  MK->JSON
-  REIFICATION-HELPERS
-  DISEQUALITY
-
-  (test-equal? "One Query Var, All Fresh Bindings"
-               (reify SUB1 '() 4 1)
-               "_.0")
-
-  (test-case "Multiple Query Vars, All Fresh Bindings"
-             (check-equal? (reify SUB1 '() 4 4)
-                           '("_.0" "_.0" "_.0" "_.0"))
-             (check-equal? (reify SUB1 '() 4 3)
-                           '("_.0" "_.0" "_.0"))
-             (check-equal? (reify SUB1 '() 4 2)
-                           '("_.0" "_.0")))
-
-  (test-case "Primitives Are Reified Correctly"
-             (check-true (redex-match? L sub SUB2))
-             (check-equal? (reify SUB2 '() 5 5)
-                           (list #hasheq((sym . "hello")) "hello" #hasheq((num . 43110)) #t #f)))
-
-  (test-case "Basic List Reification"
-             (check-true (redex-match? L sub SUB3))
-             (check-equal? (reify SUB3 '() 4 1)
-                           (list #hasheq((num . 1)) #hasheq((num . 2)) #hasheq((num . 3)))))
-  (test-case "Another List Reification"
-              (define SUB4 (term ((3 ((sym "world") : empty))
-                                  (1 (sym "hello"))
-                                  (0 (1 : 3)))))
-             (check-true (redex-match? L sub SUB4))
-             (check-equal? (reify SUB4 '() 4 1)
-                           (list #hasheq((sym . "hello")) #hasheq((sym . "world")))))
-
-  (test-case "Mutiple Variables with Pairs and Lists Reification"
-             (let ([sub1 '((0 (2 : 3)))])
-               (check-true (redex-match? L sub sub1))
-               (check-equal? (reify sub1 '() 4 2)
-                             (list (list "_.0" "_.1") "_.2")))
-             (let ([sub1 '((0 ("nested" : "pair")) 
-                           (1 (3 : 2)) 
-                           (2 (4 : empty)))])
-               (check-true (redex-match? L sub sub1))
-               (check-equal? (reify sub1 '() 5 2) '(("nested" "pair") ("_.0" "_.1")))))
-  )
-
-;; (run-tests REIFICATION)
+(module+ test
+  (require rackunit/text-ui)
+  (run-tests REIFICATION))

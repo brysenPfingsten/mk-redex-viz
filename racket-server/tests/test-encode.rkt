@@ -1,10 +1,10 @@
 #lang racket
 (require redex/reduction-semantics)
-(require "../src/metafunctions.rkt"
+(require "../src/encode.rkt"
          "../src/definitions.rkt")
 (require rackunit rackunit/text-ui)
 
-(provide METAFUNCTIONS)
+(provide ENCODE)
 
 (define PROG1
   '(((∃ (x:q x:r x:v) ("a" =? "a" "u0") "f0") (state () () 0 () "s")) ()))
@@ -39,10 +39,7 @@
             (check-exn exn:fail? (thunk (num-query-vars PROG4))))
   )
 
-(define/provide-test-suite METAFUNCTIONS
-  #:before (thunk (displayln "Running tests for metafunctions..."))
-  #:after (thunk (displayln "Finished running tests for metafunctions."))
+(define/provide-test-suite ENCODE
   NUM-QUERY-VARS
   )
 
-;(run-tests METAFUNCTIONS)

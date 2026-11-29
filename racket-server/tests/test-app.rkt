@@ -1,228 +1,94 @@
 #lang racket
 (require rackunit
-         rackunit/text-ui
-         web-server/http/response-structs
-         web-server/http/request-structs
-         net/url-structs
          json
          "../src/app.rkt"
-         (prefix-in mmk: "../src/reduction-relations/reduction-relations.rkt")
-         "../src/zipper.rkt")
+         "../src/encode.rkt"
+         "../src/transpiler.rkt")
 
-(define sample-tree
-  '(((∃
-      (x:q)
-      ((sym "tree1") =? (sym "horse") "u5")
-      "f0")
-     (state () () 0 () "s"))
-    ()))
+(provide APP)
 
-(define step/const-tree-output
-  (make-stepper (lambda (_) (list (list "foo" sample-tree)))))
+(define APPENDO #<<EOF
+(defrel (appendo l s out)
+  (conde
+    [(== l '()) (== s out)]
+    [(fresh (a d res)
+       (== l (cons a d))
+       (== out (cons a res))
+       (appendo d s res))]))
 
-(define (get-response-out response)
-  (let ([out (open-output-string)])
-    ((response-output response) out)
-    (get-output-string out)))
-
-(define-test-suite STEP!
-  #:before (thunk (displayln "Running tests for step!..."))
-  #:after  (thunk (displayln "Finished running tests for step!"))
-
-  (test-case "step! sends null reponse with header if no more reductions and does not affect zipper"
-              (define zip (zipper '() (step "foo" '(() ())) '() 1))
-              (define stepper (make-stepper (λ (_) '())))
-              (define ses (session zip stepper 1))
-              (define response (step! ses))
-              (check-equal? (response-code response) 200)
-              (check-equal? (response-message response) #"OK")
-              (check-equal? (response-mime response) APPLICATION/JSON-MIME-TYPE)
-              (check-equal? (response-headers response)
-                            (list (make-header #"X-Done" #"true")))
-              (check-equal? (get-response-out response) "null")
-              (define new-zipper (session-zipper ses))
-              (check-equal? zip new-zipper))
-
-  (test-case "step! steps the current program if there is no future cache and updates state"
-              (define zip (zipper '() (step "foo" sample-tree) '() 1))
-              (define stepper (make-stepper mmk:step-once))
-              (define ses (session zip stepper 1))
-              (define response (step! ses))
-              (check-equal? (response-code response) 200)
-              (check-equal? (response-message response) #"OK")
-              (check-equal? (response-mime response) APPLICATION/JSON-MIME-TYPE)
-              (check-equal? (response-headers response) '())
-              ;; (check-equal? (get-response-out response)
-              ;;               "{\"program\":\"{\\\"id\\\":\\\"u5\\\",\\\"left\\\":{\\\"sym\\\":\\\"tree1\\\"},\\\"name\\\":\\\"Unify\\\",\\\"reified\\\":[],\\\"right\\\":{\\\"sym\\\":\\\"horse\\\"},\\\"stateId\\\":\\\"s\\\",\\\"sub\\\":[],\\\"trail\\\":[]}\",\"step\":2,\"stepName\":\"Substitute Fresh Variables\"}")
-              (define new-zipper (session-zipper ses))
-              (check-equal? (zipper-prev new-zipper) (list (step "foo" sample-tree)))
-              (check-equal? (step-name (zipper-curr new-zipper)) "Substitute Fresh Variables")
-              (check-equal? (zipper-next new-zipper) '())
-              (check-equal? (zipper-idx   new-zipper) 2))
-
-  (test-case "step! gets next tree in the state if it is cached and updates state"
-              (define zip (zipper '() (step "foo" sample-tree) (list (step "bar" sample-tree)) 1))
-              (define stepper step/const-tree-output)
-              (define ses (session zip stepper 1))
-              (define response (step! ses))
-              (check-equal? (response-code response) 200)
-              (check-equal? (response-message response) #"OK")
-              (check-equal? (response-mime response) APPLICATION/JSON-MIME-TYPE)
-              (check-equal? (response-headers response) '())
-              ;; (check-equal? (get-response-out response)
-              ;;               "{\"program\":\"{\\\"children\\\":[{\\\"id\\\":\\\"u5\\\",\\\"left\\\":{\\\"sym\\\":\\\"tree1\\\"},\\\"name\\\":\\\"Unify\\\",\\\"right\\\":{\\\"sym\\\":\\\"horse\\\"}}],\\\"id\\\":\\\"f0\\\",\\\"name\\\":\\\"Fresh\\\",\\\"reified\\\":[],\\\"stateId\\\":\\\"s\\\",\\\"sub\\\":[],\\\"trail\\\":[],\\\"vars\\\":[{\\\"var\\\":\\\"q\\\"}]}\",\"step\":2,\"stepName\":\"bar\"}")
-              (define new-zipper (session-zipper ses))
-              (check-equal? (zipper-prev new-zipper) (list (step "foo" sample-tree)))
-              (check-equal? (zipper-curr new-zipper) (step "bar" sample-tree))
-              (check-equal? (zipper-next new-zipper) '())
-              (check-equal? (zipper-idx   new-zipper) 2)
-              )
-)
-
-(define-test-suite INIT!
-  #:before (thunk (displayln "Running tests for init!..."))
-  #:after (thunk (displayln "Finished running tests for init!."))
-
-  (test-case "init! parses, updates state, and sends response with json and string prog"
-              (define sample-req
-              (make-request
-              #"POST"
-              (make-url #f #f #f #f #t
-                        (list (make-path/param "post" empty)
-                              (make-path/param "init" empty))
-                        empty
-                        #f)
-              (list (make-header #"content-type" #"application/json"))
-              (delay '())
-              (string->bytes/utf-8 "{\"text\":\"(run* (q) (== 'a 'a))\"}")
-              "127.0.0.1"
-              5000
-              "127.0.0.1"))
-              (define zip (zipper '() #f '() 0))
-              (define stepper identity)
-              (define ses (session zip stepper 1))
-              (define response (init! ses sample-req 'testid))
-              (check-equal? (response-code response) 200)
-              (check-equal? (response-message response) #"OK")
-              (check-equal? (response-mime response) 
-                            APPLICATION/JSON-MIME-TYPE)
-              (check-equal? (response-headers response) 
-                            (list (header #"Set-Cookie" #"session-id=testid; Path=/; SameSite=Lax")))
-              (define json-response (string->jsexpr (get-response-out response)))
-              (check-equal? (hash-ref json-response 'stepName #f) "Initialize Program")
-              (check-equal? (hash-ref json-response 'step #f) 0)
-              (check-not-false (hash-ref json-response 'program #f))
-              (check-not-false (hash-ref json-response 'htmlGuids #f)))
-
-  (test-case "init! throws error if program is not syntactically correct"
-              (define sample-req
-              (make-request
-              #"POST"
-              (make-url #f #f #f #f #t
-                        (list (make-path/param "post" empty)
-                              (make-path/param "init" empty))
-                        empty
-                        #f)
-              (list (make-header #"content-type" #"application/json"))
-              (delay '())
-              (string->bytes/utf-8 "{\"text\":\"(run* (== 'a 'a))\"}")
-              "127.0.0.1"
-              5000
-              "127.0.0.1"))
-              (define zip (zipper '() #f '() 0))
-              (define stepper identity)
-              (define ses (session zip stepper 1))
-              (check-exn exn:fail:syntax? (thunk (init! ses sample-req 'testid))))
+(run* (q r) (appendo q r '(a b)))
+EOF
   )
 
-(define-test-suite RESET!
-  #:before (thunk (displayln "Running tests for reset!..."))
-  #:after (thunk (displayln "Finished running tests for reset."))
+(define PROGRAMS
+  (list APPENDO
+        "(run* (q) (conde [(== q 1)] [(=/= q 2) (== q 2)] [fail] [succeed]))"
+        "(run* (q) (fresh (x y) (== x (list y)) (== y (list x))))"))
 
-  (test-case "reset! empties state and sends initial state when it has a prev cache"
-             (define zip (zipper (list 'a 'b 'c (step "Initialize Program" sample-tree))
-                                   'd '() 5))
-             (define stepper identity)
-             (define ses (session zip stepper 1))
-             (define ses-table (make-hash))
-             (hash-set! ses-table 'testid ses)
-             (define response (reset! ses ses-table 'testid))
-             (check-equal? (response-code response) 200)
-             (check-equal? (response-message response) #"OK")
-             (check-equal? (response-mime response) 
-                           APPLICATION/JSON-MIME-TYPE)
-             (check-equal? (response-headers response) 
-                           (list (header #"X-Is-Last" #"true")))
-             ;; (check-equal? (get-response-out response)
-             ;;               "{\"program\":\"{\\\"children\\\":[{\\\"id\\\":\\\"u5\\\",\\\"left\\\":{\\\"sym\\\":\\\"tree1\\\"},\\\"name\\\":\\\"Unify\\\",\\\"right\\\":{\\\"sym\\\":\\\"horse\\\"}}],\\\"id\\\":\\\"f0\\\",\\\"name\\\":\\\"Fresh\\\",\\\"reified\\\":[],\\\"stateId\\\":\\\"s\\\",\\\"sub\\\":[],\\\"trail\\\":[],\\\"vars\\\":[{\\\"var\\\":\\\"q\\\"}]}\",\"step\":0,\"stepName\":\"Initialize Program\"}")
-             (check-false (hash-ref ses-table 'testid false)))
+;; apply-patch : jsexpr (listof natural) jsexpr -> jsexpr
+(define (apply-patch tree path node)
+  (match path
+    ['() node]
+    [(cons i rest)
+     (hash-update tree 'children
+                  (λ (cs) (list-set cs i (apply-patch (list-ref cs i) rest node))))]))
 
+;; Round-trip through JSON so the comparison sees what the client sees.
+(define (wire js) (string->jsexpr (jsexpr->string js)))
 
-  (test-case "reset! empties state and sends current state with header when it doesn't have a prev cache"
-             (define zip (zipper '() (step "Initialize Program" sample-tree) '() 0))
-             (define stepper identity)
-             (define ses (session zip stepper 1))
-             (define ses-table (make-hash))
-             (hash-set! ses-table 'testid ses)
-             (define response (reset! ses ses-table 'testid))
-             (check-equal? (response-code response) 200)
-             (check-equal? (response-message response) #"OK")
-             (check-equal? (response-mime response) APPLICATION/JSON-MIME-TYPE)
-             (check-equal? (response-headers response)
-                           (list (make-header #"X-Is-Last" #"true")))
-             ;; (check-equal? (get-response-out response)
-             ;;               "{\"program\":\"{\\\"children\\\":[{\\\"id\\\":\\\"u5\\\",\\\"left\\\":{\\\"sym\\\":\\\"tree1\\\"},\\\"name\\\":\\\"Unify\\\",\\\"right\\\":{\\\"sym\\\":\\\"horse\\\"}}],\\\"id\\\":\\\"f0\\\",\\\"name\\\":\\\"Fresh\\\",\\\"reified\\\":[],\\\"stateId\\\":\\\"s\\\",\\\"sub\\\":[],\\\"trail\\\":[],\\\"vars\\\":[{\\\"var\\\":\\\"q\\\"}]}\",\"step\":0,\"stepName\":\"Initialize Program\"}")
-             (check-false (hash-ref ses-table 'testid false)))
-  )
+(define-test-suite APP
+  (test-case "init returns the tagged source, query variables, tree and token"
+    (define r (init-program "(run* (q) (== q 'cat))"))
+    (check-regexp-match #rx"\\[\\[u1\\]\\]\\(== q 'cat\\)" (hash-ref r 'html))
+    (check-equal? (hash-ref r 'queryVars) '("q"))
+    (check-equal? (hash-ref (hash-ref r 'tree) 'type) "Fresh")
+    (check-equal? (hash-ref (hash-ref r 'tree) 'binds) '((0 "q")))
+    (define-values (nqv prog) (decode-token (hash-ref r 'token)))
+    (check-equal? nqv 1))
 
-(define-test-suite BACK!
-  #:before (thunk (displayln "Running tests for back!..."))
-  #:after (thunk (displayln "Finished running tests for back!."))
+  (test-case "init rejects syntax errors and ill-formed programs"
+    (check-exn exn:fail? (λ () (init-program "(run* (q) (== q))")))
+    (check-exn exn:fail? (λ () (init-program "(run* (q) (== q unbound))"))))
 
-  (test-case "back! sends initial state with header when only one thing in prev cache and updates state"
-             (define zip (zipper (list (step "Initialize Program" sample-tree)) 'test '() 1))
-             (define stepper identity)
-             (define ses (session zip stepper 1))
-             (define response (back! ses))
-             (check-equal? (response-code response) 200)
-             (check-equal? (response-message response) #"OK")
-             (check-equal? (response-mime response) APPLICATION/JSON-MIME-TYPE)
-             (check-equal? (response-headers response)
-                           (list (header #"X-Is-Last" #"true")))
-             ;; (check-equal? (get-response-out response)
-             ;;               "{\"program\":\"{\\\"children\\\":[{\\\"id\\\":\\\"u5\\\",\\\"left\\\":{\\\"sym\\\":\\\"tree1\\\"},\\\"name\\\":\\\"Unify\\\",\\\"right\\\":{\\\"sym\\\":\\\"horse\\\"}}],\\\"id\\\":\\\"f0\\\",\\\"name\\\":\\\"Fresh\\\",\\\"reified\\\":[],\\\"stateId\\\":\\\"s\\\",\\\"sub\\\":[],\\\"trail\\\":[],\\\"vars\\\":[{\\\"var\\\":\\\"q\\\"}]}\",\"step\":0,\"stepName\":\"Initialize Program\"}")
-             (define new-zipper (session-zipper ses))
-             (check-equal? (zipper-prev new-zipper) '())
-             (check-equal? (zipper-curr new-zipper) (step "Initialize Program" sample-tree))
-             (check-equal? (zipper-next new-zipper) '(test))
-             (check-equal? (zipper-idx new-zipper) 0))
+  (test-case "patches rebuild every intermediate tree, for every model"
+    (for* ([text PROGRAMS] [m models])
+      (define init (init-program text))
+      (define-values (nqv _) (decode-token (hash-ref init 'token)))
+      (let loop ([token (hash-ref init 'token)] [tree (wire (hash-ref init 'tree))] [n 0])
+        (define r (step-program token (model-id m) 7))
+        (define-values (_ prog) (decode-token (hash-ref r 'token)))
+        (define tree^
+          (for*/fold ([t tree]) ([s (hash-ref r 'steps)] [p (hash-ref s 'patches)])
+            (apply-patch t (hash-ref p 'path) (wire (hash-ref p 'node)))))
+        (check-equal? tree^ (wire ((make-encoder nqv) (car prog)))
+                      (format "~a after ~a steps" (model-id m) n))
+        (define n^ (+ n (length (hash-ref r 'steps))))
+        (when (and (not (hash-ref r 'done)) (< n^ 400))
+          (loop (hash-ref r 'token) tree^ n^)))))
 
-  (test-case "back! sends initial state when multiple things in prev cache and updates state"
-              (define zip (zipper (list (step "Initialize Program" sample-tree) 'test1) 'test2 '() 2))
-              (define stepper identity)
-              (define ses (session zip stepper 1))
-              (define response (back! ses))
-              (check-equal? (response-code response) 200)
-              (check-equal? (response-message response) #"OK")
-              (check-equal? (response-mime response) APPLICATION/JSON-MIME-TYPE)
-              (check-equal? (response-headers response) '())
-              ;; (check-equal? (get-response-out response)
-              ;;               "{\"program\":\"{\\\"children\\\":[{\\\"id\\\":\\\"u5\\\",\\\"left\\\":{\\\"sym\\\":\\\"tree1\\\"},\\\"name\\\":\\\"Unify\\\",\\\"right\\\":{\\\"sym\\\":\\\"horse\\\"}}],\\\"id\\\":\\\"f0\\\",\\\"name\\\":\\\"Fresh\\\",\\\"reified\\\":[],\\\"stateId\\\":\\\"s\\\",\\\"sub\\\":[],\\\"trail\\\":[],\\\"vars\\\":[{\\\"var\\\":\\\"q\\\"}]}\",\"step\":1,\"stepName\":\"Initialize Program\"}")
-              (define new-zipper (session-zipper ses))
-              (check-equal? (zipper-prev new-zipper) '(test1))
-              (check-equal? (zipper-curr new-zipper) (step "Initialize Program" sample-tree))
-              (check-equal? (zipper-next new-zipper) '(test2))
-              (check-equal? (zipper-idx new-zipper) 1))
-  )
+  (test-case "a finished run reports done with no further steps"
+    (define init (init-program "(run* (q) (== q 1))"))
+    (define r (step-program (hash-ref init 'token) "microKanren" 100))
+    (check-true (hash-ref r 'done))
+    (define again (step-program (hash-ref r 'token) "microKanren" 1))
+    (check-true (hash-ref again 'done))
+    (check-equal? (hash-ref again 'steps) '()))
 
-(define/provide-test-suite APP
-  #:before (thunk (displayln "Running tests for app.rkt..."))
-  #:after (thunk (displayln "Finished running tests for app.rkt"))
-  STEP!
-  INIT!
-  RESET!
-  BACK!
-  ;; TODO: switch-model!
-)
+  (test-case "each step is a rule name and patches"
+    (define init (init-program "(run* (q) (== q 1))"))
+    (define r (step-program (hash-ref init 'token) "microKanren" 1))
+    (check-equal? (length (hash-ref r 'steps)) 1)
+    (check-equal? (hash-ref (first (hash-ref r 'steps)) 'rule) "Substitute Fresh Variables")
+    (check-false (hash-ref r 'done)))
 
-;; (run-tests APP)
+  (test-case "bad tokens and models are rejected"
+    (check-exn #rx"Invalid token" (λ () (decode-token "(1 2 3")))
+    (check-exn #rx"Invalid token" (λ () (decode-token "#reader racket/base 1")))
+    (check-exn #rx"Invalid token" (λ () (decode-token "(1 (not a program))")))
+    (check-exn #rx"Invalid token" (λ () (decode-token "(1 ()) extra")))
+    (define init (init-program "(run* (q) (== q 1))"))
+    (check-exn #rx"Unknown model" (λ () (step-program (hash-ref init 'token) "nope" 1)))))
+
+(module+ test
+  (require rackunit/text-ui)
+  (run-tests APP))

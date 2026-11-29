@@ -1,228 +1,147 @@
-#lang racket
-(require web-server/servlet-env
+#lang racket/base
+(require racket/match
+         racket/list
+         racket/string
+         web-server/servlet-env
          web-server/http
          net/url-structs
-         net/uri-codec
-         json)
-
-(require (prefix-in mmk:    "reduction-relations/reduction-relations.rkt")
+         json
+         redex/reduction-semantics
+         "definitions.rkt"
+         (prefix-in mmk:    "reduction-relations/reduction-relations.rkt")
          (prefix-in dmitry: "reduction-relations/dmitry-and-dmitry.rkt")
          (prefix-in dfs:    "reduction-relations/dfs.rkt")
-         "metafunctions.rkt"
+         "encode.rkt"
          "transpiler.rkt"
-         "syntax-checking.rkt"
-         "zipper.rkt")
+         "syntax-checking.rkt")
 
-(provide step! back! reset! init! init-session! 
-         make-stepper step step-name 
-         session session-zipper session-stepper session-nqv)
+(provide (struct-out model)
+         models
+         init-program
+         step-program
+         encode-token
+         decode-token
+         dispatcher)
 
-(define-struct step (name prog) #:transparent)
-(define-struct session 
-  ([zipper #:mutable] 
-   [stepper #:mutable]
-   [nqv #:mutable])
-  #:transparent)
-(define session-table (make-hash))
+;; A reduction relation the client can choose.
+;; step : p -> (listof (list string p)), as from apply-reduction-relation/tag-with-names
+(struct model (id label step))
 
+(define models
+  (list (model "microKanren" "µKanren"       mmk:step-once)
+        (model "dfs"         "DFS"           dfs:step-once)
+        (model "dmitry"      "Dmitry et al." dmitry:step-once)))
 
-;; init-session!: session program -> void
-;; Purpose: Initializes all of the state variables
-(define (init-session! s p)
-  (let ([z (session-zipper s)])
-    (zipper-init! z)
-    (zipper-add! z (step "Initialize Program" p))
-    (set-session-nqv! s (num-query-vars p))))
+(define MAX-STEPS-PER-REQUEST 500)
+(define STEP-TIME-BUDGET-MS 300)
+(define MAX-TOKEN-LENGTH (* 16 1024 1024))
 
+;; encode-token : natural p -> string
+;; Purpose: Serializes the frontier of a run so the client can hand it back.
+(define (encode-token nqv prog)
+  (let ([out (open-output-string)])
+    (write (list nqv prog) out)
+    (get-output-string out)))
 
-;; step->response: step nat nat-> response
-;; Purpose: Creates a response with the given step and index
-(define (step->response a-step a-idx nqv)
-  (match-let ([(step name prog) a-step])
-    (let ([response (hasheq 'stepName name
-                            'step a-idx
-                            'program (to-json prog nqv))])
-      (response/jsexpr response #:mime-type #"application/json; charset=utf-8"))))
+;; decode-token : string -> (values natural p)
+(define (decode-token str)
+  (unless (and (string? str) (<= (string-length str) MAX-TOKEN-LENGTH))
+    (error "Invalid token"))
+  (define datum
+    (parameterize ([read-accept-reader #f]
+                   [read-accept-lang #f]
+                   [read-accept-compiled #f])
+      (with-handlers ([exn:fail:read? (λ (_) (error "Invalid token"))])
+        (define in (open-input-string str))
+        (begin0 (read in)
+                (unless (eof-object? (read in)) (error "Invalid token"))))))
+  (match datum
+    [(list (? exact-nonnegative-integer? nqv) prog) #:when (redex-match? L p prog)
+     (values nqv prog)]
+    [_ (error "Invalid token")]))
 
+;; read-all : string -> (listof s-expression)
+(define (read-all str)
+  (define in (open-input-string str))
+  (let loop ()
+    (define e (read in))
+    (if (eof-object? e) '() (cons e (loop)))))
 
-;; step->response/initial: step nqv -> response
-;; Purpose: Sends the first tree in the history (init-state) with a header indicating it is the initial one
-(define (step->response/initial a-step nqv)
-  (match-let ([(step name prog) a-step])
-    (let ([response (hasheq 'stepName name
-                            'step 0
-                            'program (to-json prog nqv))])
-      (response/jsexpr response
-                       #:mime-type #"application/json; charset=utf-8"
-                       #:headers (list (make-header #"X-Is-Last" #"true"))))))
+;; init-program : string -> jsexpr
+;; Purpose: Parses and checks a miniKanren program and returns its initial
+;;          tree, the tagged source for the editor, and a token to step from.
+(define (init-program text)
+  (check-syntax-capture-error text)
+  (define-values (prog html) (parse-prog (read-all text)))
+  (check-well-formed prog)
+  (define nqv (num-query-vars prog))
+  (hasheq 'html html
+          'queryVars (query-var-names prog)
+          'tree ((make-encoder nqv) (car prog))
+          'token (encode-token nqv prog)))
 
+;; step-program : string string natural -> jsexpr
+;; Purpose: Takes up to `count` steps from the token's program with the given
+;;          model, stopping early when the run finishes or the time budget is
+;;          spent. Each step is sent as patches against the previous tree.
+(define (step-program token id count)
+  (define-values (nqv prog0) (decode-token token))
+  (define step-once
+    (match (findf (λ (m) (equal? (model-id m) id)) models)
+      [(model _ _ step) step]
+      [#f (error (format "Unknown model: ~a" id))]))
+  (define encode (make-encoder nqv))
+  (define deadline (+ (current-inexact-milliseconds) STEP-TIME-BUDGET-MS))
+  (let loop ([prog prog0]
+             [tree (encode (car prog0))]
+             [remaining (max 1 (min count MAX-STEPS-PER-REQUEST))]
+             [steps '()])
+    (define (finish done?)
+      (hasheq 'steps (reverse steps)
+              'done done?
+              'token (encode-token nqv prog)))
+    (cond
+      [(or (zero? remaining) (> (current-inexact-milliseconds) deadline)) (finish #f)]
+      [else
+       (match (step-once prog)
+         ['() (finish #t)]
+         [(cons (list rule prog^) _)
+          (define tree^ (encode (car prog^)))
+          (define patches (for/list ([p (tree-diff tree tree^)])
+                            (hasheq 'path (first p) 'node (second p))))
+          (loop prog^ tree^ (sub1 remaining)
+                (cons (hasheq 'rule rule 'patches patches) steps))])])))
 
-;; step/html->response: step string string nat -> response
-;; Purpose: Send the initial tree and the html embedded program. Sets the cookies for the new session.
-(define (step/html/cookie->response a-step tagged-prog session-id nqv)
-  (match-let ([(step name prog) a-step])
-    (let ([response (hasheq 'stepName name
-                            'step 0
-                            'program (to-json prog nqv)
-                            'htmlGuids tagged-prog)])
-      (response/jsexpr response
-                       #:mime-type #"application/json; charset=utf-8"
-                       #:headers (list (make-header #"Set-Cookie"
-                                                    (string->bytes/utf-8 (format "session-id=~a; Path=/; SameSite=Lax" session-id))))))))
+(define (json-response js #:code [code 200])
+  (response/jsexpr js
+                   #:code code
+                   #:mime-type #"application/json; charset=utf-8"))
 
+(define (request-json req)
+  (define body (request-post-data/raw req))
+  (or (and body (bytes->jsexpr body)) (hasheq)))
 
-;; send-end-step: -> response
-;; Purpose: Send a response with a header indicating the program can no longer step
-(define (send-end-step)
-  (response/jsexpr (json-null)
-                   #:mime-type #"application/json; charset=utf-8"
-                   #:headers (list (make-header #"X-Done" #"true"))))
-
-
-;; [Term Nat -> [Listof [List String Term]]] -> [zipper -> response]
-(define (make-stepper step-term)
-  (lambda (z nqv)
-    (let ([maybe-next (zipper-next! z)]
-          [idx (zipper-idx z)])
-      (if (false? maybe-next) ;; Nothing in forward cache
-          (match (step-term (step-prog (zipper-curr z)))
-            ['() (send-end-step)]
-            [(cons (list name new-prog) _)
-             (define new-step (step name new-prog))
-             (zipper-add! z new-step)
-             (step->response new-step (add1 idx) nqv)])
-          (step->response maybe-next idx nqv)))))
-
-
-;; step!: session -> response
-;; Purpose: Applies one reduction step and sends the new JSON data of that tree
-(define (step! ses) 
-  (match-let ([(session zip step nqv) ses])
-    (step zip nqv)))
-
-
-;; read-all: port -> ListOf sexpression
-;; Purpose: To read the string program into sexpressions
-(define (read-all port)
-  (let ([expr (read port)])
-    (if (eof-object? expr)
-        '()  ;; Stop when EOF is reached
-        (cons expr (read-all port)))))
-
-
-;; init!: session request string -> response
-;; Purpose: To initialize the given session
-(define (init! ses req ses-id)
-  (define json-data (request-post-data/raw req))                      ;; Get the JSON data from the request
-  (define raw-prog (hash-ref (bytes->jsexpr json-data) 'text))        ;; Get the program from that JSON
-  (check-syntax-capture-error raw-prog)                               ;; Check for syntax errors
-  (define sexpr-prog (read-all (open-input-string raw-prog)))         ;; Read the program into sexpressions
-  (define-values (model-prog html-prog) (parse-prog sexpr-prog))      ;; Parse the sexpressions
-  (check-well-formed model-prog)                                      ;; Check if the program is well-formed
-  (init-session! ses model-prog)                                      ;; Initialize all state variables
-  (match-define (session zip _ nqv) ses)                              ;; Get zipper and number query vars
-  (define init-step (zipper-curr zip))                                ;; Get the initial program
-  (step/html/cookie->response init-step html-prog ses-id nqv))        ;; Send the initial program and HTML
-
-
-;; reset!: session hash string -> response
-;; Purpose: Resets the given session to the initial state of its program
-(define (reset! ses ses-table ses-id)
-  (match-let ([(session zip _ nqv) ses])
-    (define response (match zip
-                       [(zipper prev _ _ _) 
-                        #:when (cons? prev)
-                        (let ([init-prog (last prev)])
-                          (zipper-init! zip)
-                          (zipper-add! zip init-prog)
-                          (step->response/initial (zipper-curr zip) nqv))]
-                       [(zipper _ curr _ _) 
-                        #:when (step? curr)
-                        (step->response/initial curr nqv)]))
-    (hash-remove! ses-table ses-id)
-    response))
-
-
-;; back!: session -> response
-;; Purpose: Sends the previous step if it exists and updates the state.
-;;          If there is no prevous step, sends the current step w/ header.
-(define (back! ses)
-  (let* ([zipper (session-zipper ses)]
-         [nqv (session-nqv ses)]
-         [maybe-back (zipper-back! zipper)]
-         [idx (zipper-idx zipper)])
-    (match maybe-back
-      [(initial s) (step->response/initial s nqv)]
-      [s #:when (step? s) (step->response s idx nqv)]
-      [_ (step->response maybe-back idx nqv)])))
-
-
-;; switch-model!: session request -> response
-;; Purpose: Switches the model that is being used to step with
-(define (switch-model! ses req)
-  (define json-data (request-post-data/raw req))
-  (define new-model (hash-ref (bytes->jsexpr json-data) 'model))
-  (set-session-stepper! ses (match new-model
-    ["microKanren" (make-stepper mmk:step-once)]
-    ["dmitry"      (make-stepper dmitry:step-once)]
-    ["dfs"         (make-stepper dfs:step-once)]))
-  (response/jsexpr (json-null) #:code 200))
-
-
-;; get-or-create-session-id: req -> string
-;; Purpose: Gets the session id from cookies or creates a new one
-(define (get-or-create-session-id req)
-  (let* ([cookies (map (λ (c) (cons (client-cookie-name c)
-                                    (client-cookie-value c)))
-                       (request-cookies req))]
-         [maybe-session (assoc "session-id" cookies)])
-    (if maybe-session
-        (cdr maybe-session)
-        (symbol->string (gensym 'sess-)))))
-
-
-;; get-session: string -> session
-(define (get-session session-id)
-  (hash-ref session-table session-id
-            (lambda ()
-              (define new-session (session (zipper '() #f '() 0) 
-                                           (make-stepper mmk:step-once)
-                                           1))
-              (hash-set! session-table session-id new-session)
-              new-session)))
-
-
-;; get-path: request -> string
-;; Purpose: Gets the path that was pinged as it was on the javascript side
-(define (get-path req)
-  (string-join (map path/param-path (url-path (request-uri req))) "/"))
-
-;; dispatcher: request -> response
-;; Purpose: Maps the input request to an output response
+;; dispatcher : request -> response
 (define (dispatcher req)
-  (let* ([session-id (get-or-create-session-id req)]
-         [session (get-session session-id)])
-    (match (get-path req)
-      ["get/next"   (step! session)]
-      ["post/init"  (init! session req session-id)]
-      ["post/reset" (reset! session session-table session-id)]
-      ["post/back"  (back! session)]
-      ["post/model" (switch-model! session req)])))
-
-(define (handled-dispatcher req)
-  (with-handlers
-      [(exn:fail?
-        (λ (e)
-          (response/jsexpr (hasheq 'error (exn-message e)) #:code 400)))]
-    (dispatcher req)))
-
-
+  (with-handlers ([exn:fail? (λ (e) (json-response (hasheq 'error (exn-message e)) #:code 400))])
+    (define path (string-join (map path/param-path (url-path (request-uri req))) "/"))
+    (match (list (request-method req) path)
+      [(list #"GET" "models")
+       (json-response (for/list ([m models]) (hasheq 'id (model-id m) 'label (model-label m))))]
+      [(list #"POST" "init")
+       (define body (request-json req))
+       (json-response (init-program (hash-ref body 'text)))]
+      [(list #"POST" "step")
+       (define body (request-json req))
+       (json-response (step-program (hash-ref body 'token)
+                                    (hash-ref body 'model "microKanren")
+                                    (hash-ref body 'count 1)))]
+      [_ (json-response (hasheq 'error "Not found") #:code 404)])))
 
 (module+ main
-  ;; Start the server on port 5000
-  (serve/servlet handled-dispatcher
+  (serve/servlet dispatcher
                  #:port 5000
                  #:servlet-regexp #rx""
-                 #:listen-ip "0.0.0.0" ; any
-                 #:launch-browser? #f)
-  )
+                 #:listen-ip "0.0.0.0"
+                 #:command-line? #t
+                 #:launch-browser? #f))

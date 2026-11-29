@@ -29,9 +29,8 @@ and then CPS and Defunc it.
 
                       [--> (e_1 Γ)
                            (e_2 Γ)
-                        (side-condition (not (null? (apply-reduction-relation red-tree (term e_1)))))
-                        (where e_2 ,(car (apply-reduction-relation red-tree (term e_1))))
-                        (computed-name (caar (apply-reduction-relation/tag-with-names red-tree (term e_1))))]))
+                           (where ((string_1 e_2) _ ...) ,(apply-reduction-relation/tag-with-names red-tree (term e_1)))
+                           (computed-name (term string_1))]))
 
 (define red-tree
   (reduction-relation L 
