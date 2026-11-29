@@ -56,6 +56,7 @@ export default function App() {
   const [delay, setDelay] = usePersisted<number>('delay', 500);
   const [follow, setFollow] = usePersisted('follow', true);
   const [focusMode, setFocusMode] = usePersisted('focus', false);
+  const [walkGoals, setWalkGoals] = usePersisted('walk', false);
   const [folds, setFolds] = useState<Folds>({ runId: -1, collapsed: new Set(), expanded: new Set() });
   const [inspectorOpen, setInspectorOpen] = usePersisted('inspector', true);
   const [models, setModels] = useState<Model[]>(FALLBACK_MODELS);
@@ -258,6 +259,7 @@ export default function App() {
       regionCall={enclosingCall}
       collapsed={collapsed}
       onToggle={toggleFold}
+      walk={walkGoals}
       onSelect={select}
       animMs={animMs}
       follow={follow}
@@ -322,6 +324,10 @@ export default function App() {
               <input type="checkbox" checked={focusMode} onChange={(e) => setFocusMode(e.target.checked)} />
               Focus
             </label>
+            <label className="check" title="Show goals with their variables replaced by what their state binds them to">
+              <input type="checkbox" checked={walkGoals} onChange={(e) => setWalkGoals(e.target.checked)} />
+              Walk
+            </label>
             <button className={inspectorOpen ? 'on' : ''} onClick={() => setInspectorOpen((o) => !o)} title="Toggle state inspector (I)">
               Inspector
             </button>
@@ -363,6 +369,7 @@ export default function App() {
                   names={running.names}
                   queryVars={running.queryVars}
                   onSelectGoal={setGoalHighlight}
+                  walk={walkGoals}
                   onSelectAnswer={(i) => {
                     let n: TreeNode | undefined = step.tree;
                     for (let k = 0; k < i && n; k++) n = n.children?.[0];

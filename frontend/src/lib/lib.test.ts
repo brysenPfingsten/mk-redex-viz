@@ -3,7 +3,8 @@ import type { Term, TreeNode } from '../types';
 import { autoCollapse, FOCUS_STEPS, focusOn, hiddenStats } from './collapse';
 import { offsetToPosition } from './source';
 import { parseTaggedText } from './tagged';
-import { termText, truncateTokens, termTokens, walkStar } from './terms';
+import { nodeLabel, walkChanges } from './labels';
+import { termText, truncateTokens, termTokens, walkMarked, walkStar } from './terms';
 import {
   activePath, answerStates, applyPatches, callNodeId, callOf, callSettled, expandedNode, isWithin, learnNames, nodeId, originOf,
   sourceId,
@@ -328,5 +329,47 @@ describe('collapsing', () => {
     const { collapse, open } = focusOn(tree, nodeId(target));
     expect(collapse.sort()).toEqual([nodeId(delayed), nodeId(target.children![0])].sort());
     expect(open).toEqual([nodeId(tree), nodeId(tree.children![1]), nodeId(branch), nodeId(target)]);
+  });
+});
+
+describe('walking goals', () => {
+  const lv = (v: number): Term => ({ k: 'lvar', v });
+  const subOf = (...pairs: [number, Term][]) => new Map(pairs);
+  const text = (t: Term) => termText(t, names);
+
+  it('marks values that replaced a bound variable, and leaves unbound ones', () => {
+    const walked = walkMarked(lv(0), subOf([0, sym('cat')]));
+    expect(walked).toEqual({ k: 'walked', from: 0, term: sym('cat') });
+    const toks = termTokens(walked, names);
+    expect(toks).toEqual([{ text: 'cat', cls: 'sym', from: 0, via: 'q' }]);
+    expect(walkMarked(lv(5), subOf())).toEqual(lv(5));
+  });
+
+  it('credits a chained value to the variable that holds it', () => {
+    const toks = termTokens(walkMarked(lv(0), subOf([0, lv(1)], [1, sym('dog')])), names);
+    expect(toks.map((t) => [t.text, t.from])).toEqual([['dog', 1]]);
+  });
+
+  it('flattens walked tails and keeps unbound tails', () => {
+    const sub = subOf([0, list([sym('a')], lv(1))], [1, list([sym('b')], lv(2))]);
+    const walked = walkMarked(lv(0), sub);
+    expect(text(walked)).toBe('(a b . #2)');
+    const b = termTokens(walked, names).find((t) => t.text === 'b')!;
+    expect(b.from).toBe(1);
+    expect(text(walkMarked(list([sym('a')], lv(1)), subOf([1, { k: 'nil' }])))).toBe('(a)');
+  });
+
+  it('stops on a cyclic substitution', () => {
+    expect(text(walkMarked(lv(0), subOf([0, list([sym('a')], lv(0))])))).toBe('(a . q)');
+  });
+
+  it('walks a goal through its own state only when asked', () => {
+    const st = { id: 's', sub: [[lv(0), sym('dog')]] as [Term, Term][], dis: [], trail: [], answer: { value: sym('dog'), diseqs: [] } };
+    const goal: TreeNode = { type: 'Unify', id: 'u', left: lv(0), right: sym('cat'), state: st };
+    const label = (walk: boolean) => nodeLabel(goal, names, walk)!.map((t) => t.text).join('');
+    expect(label(false)).toBe('(== q cat)');
+    expect(label(true)).toBe('(== dog cat)');
+    expect(walkChanges(goal, names)).toBe(true);
+    expect(walkChanges({ ...goal, state: undefined }, names)).toBe(false);
   });
 });

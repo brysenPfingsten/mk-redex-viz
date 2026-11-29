@@ -195,6 +195,8 @@ button.icon { width: 30px; padding: 0; display: inline-grid; place-items: center
 .node-label .tok-rvar { fill: var(--tok-rvar); }
 .node-label .tok-op { fill: var(--tok-op); font-weight: 600; }
 .node-label .tok-punct { fill: var(--tok-punct); }
+.node-label .tok-walked, .tok-walked, .walked { text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.node-code-alt { font-size: 12px; }
 
 .pulse { fill: none; stroke: var(--c-pulse); stroke-width: 3px; pointer-events: none; animation: pulse 900ms ease-out forwards; }
 @keyframes pulse {

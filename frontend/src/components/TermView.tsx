@@ -1,12 +1,17 @@
 import { useState, type ReactNode } from 'react';
-import { atomToken, flatWidth, termTokens, type Token } from '../lib/terms';
+import { atomToken, flatWidth, termTokens, varLabel, type Token } from '../lib/terms';
 import type { Term, VarNames } from '../types';
 
 const COLLAPSE_AFTER = 8;
 
 export function Tok({ tok }: { tok: Token }) {
+  const walked = tok.from !== undefined;
   return (
-    <span className={`tok tok-${tok.cls}`} data-lvar={tok.lvar}>
+    <span
+      className={`tok tok-${tok.cls}${walked ? ' tok-walked' : ''}`}
+      data-lvar={tok.lvar ?? tok.from}
+      title={walked ? `${tok.via} ↦` : undefined}
+    >
       {tok.text}
     </span>
   );
@@ -82,6 +87,13 @@ function ListView({ term, names, width }: { term: Extract<Term, { k: 'list' }>; 
  * `width` characters and otherwise lays its elements out one per line.
  */
 export function TermView({ term, names, width = 60 }: { term: Term; names: VarNames; width?: number }) {
+  if (term.k === 'walked') {
+    return (
+      <span className="walked" data-lvar={term.from} title={`${varLabel(term.from, names)} ↦`}>
+        <TermView term={term.term} names={names} width={width} />
+      </span>
+    );
+  }
   if (term.k !== 'list') return <Tok tok={atomToken(term, names)} />;
   if (flatWidth(term, names) <= width) return <Tokens tokens={termTokens(term, names)} />;
   return <ListView term={term} names={names} width={width} />;

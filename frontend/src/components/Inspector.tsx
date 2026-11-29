@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { termText, termVars, varLabel, walkStar } from '../lib/terms';
+import { subMap, termText, termVars, varLabel, walkMarked, walkStar } from '../lib/terms';
 import type { Reified, State, Term, TreeNode, VarNames } from '../types';
 import { NodeTitle } from './NodeTitle';
 import { Tok, TermView } from './TermView';
@@ -17,6 +17,8 @@ interface Props {
   onSelectAnswer: (index: number) => void;
   /** Controls shown beside the selected node's title. */
   actions?: ReactNode;
+  /** Show goals and trail entries walked through the selected state. */
+  walk?: boolean;
 }
 
 const CHAR_PX = 7.8;
@@ -142,7 +144,7 @@ function Bindings({ state, names, queryVars, width }: { state: State; names: Var
 }
 
 /** Details of the selected node's state. */
-export function Inspector({ node, state, answers, names, queryVars, onSelectGoal, onSelectAnswer, actions }: Props) {
+export function Inspector({ node, state, answers, names, queryVars, onSelectGoal, onSelectAnswer, actions, walk = false }: Props) {
   const [tab, setTab] = useState<Tab>('answer');
   const bodyRef = useRef<HTMLDivElement>(null);
   const width = useCharWidth(bodyRef, 24);
@@ -158,7 +160,7 @@ export function Inspector({ node, state, answers, names, queryVars, onSelectGoal
   return (
     <aside className="inspector">
       <header className="inspector-head">
-        {node ? <NodeTitle node={node} names={names} /> : <span className="muted">Select a node to inspect its state</span>}
+        {node ? <NodeTitle node={node} names={names} walk={walk} /> : <span className="muted">Select a node to inspect its state</span>}
         {state && <span className="state-id" title="State id">{state.id}</span>}
       </header>
       {actions && <div className="inspector-actions">{actions}</div>}
@@ -212,9 +214,9 @@ export function Inspector({ node, state, answers, names, queryVars, onSelectGoal
               <li key={i}>
                 <button onClick={() => onSelectGoal(c.id)} title="Show this goal in the program">
                   <span className="op">(== </span>
-                  <TermView term={c.left} names={names} width={width / 2} />
+                  <TermView term={walk ? walkMarked(c.left, subMap(state)) : c.left} names={names} width={width / 2} />
                   <span> </span>
-                  <TermView term={c.right} names={names} width={width / 2} />
+                  <TermView term={walk ? walkMarked(c.right, subMap(state)) : c.right} names={names} width={width / 2} />
                   <span className="op">)</span>
                 </button>
               </li>

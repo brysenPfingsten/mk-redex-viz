@@ -25,14 +25,14 @@ export function textWidth(text: string): number {
   return w;
 }
 
-function labelTokens(node: TreeNode, names: VarNames): Token[] | null {
-  const label = nodeLabel(node, names);
+function labelTokens(node: TreeNode, names: VarNames, walk: boolean): Token[] | null {
+  const label = nodeLabel(node, names, walk);
   return label && truncateTokens(label, MAX_LABEL_CHARS);
 }
 
 /** Width and height the node occupies, for layout. */
-export function nodeSize(node: TreeNode, names: VarNames): { w: number; h: number } {
-  const label = labelTokens(node, names);
+export function nodeSize(node: TreeNode, names: VarNames, walk = false): { w: number; h: number } {
+  const label = labelTokens(node, names, walk);
   if (label) return { w: textWidth(label.map((t) => t.text).join('')) + 2 * PAD_X, h: BOX_H };
   if (['Conjunction', '<-+', '+->'].includes(node.type)) return { w: 2 * DIAMOND, h: 2 * DIAMOND };
   return { w: 2 * R, h: 2 * R };
@@ -55,8 +55,8 @@ function ringClass(node: TreeNode): string | null {
   return null;
 }
 
-function shape(g: G, node: TreeNode, names: VarNames, cls: string) {
-  const label = labelTokens(node, names);
+function shape(g: G, node: TreeNode, names: VarNames, cls: string, walk: boolean) {
+  const label = labelTokens(node, names, walk);
   if (label) {
     const w = textWidth(label.map((t) => t.text).join('')) + 2 * PAD_X;
     return g.append('rect').attr('class', cls).attr('x', -w / 2).attr('y', -BOX_H / 2)
@@ -90,20 +90,25 @@ function clock(g: G) {
   line(R * 0.55, -R * 0.55, 'glyph-line');
 }
 
-/** Draw a node's shape, decorations and label into an (empty) group. */
-export function drawNode(g: G, node: TreeNode, names: VarNames) {
+/**
+ * Draw a node's shape, decorations and label into an (empty) group; with
+ * `walk`, goals show their terms walked through their state.
+ */
+export function drawNode(g: G, node: TreeNode, names: VarNames, walk = false) {
   g.selectAll('*').remove();
   g.attr('data-type', node.type);
   const ring = ringClass(node);
-  if (ring) shape(g, node, names, ring);
-  shape(g, node, names, `shape t-${TYPE_CLASS[node.type]}`);
+  if (ring) shape(g, node, names, ring, walk);
+  shape(g, node, names, `shape t-${TYPE_CLASS[node.type]}`, walk);
 
-  const label = labelTokens(node, names);
+  const label = labelTokens(node, names, walk);
   if (label) {
     const text = g.append('text').attr('class', 'node-label').attr('text-anchor', 'middle').attr('dy', '0.35em');
     for (const tok of label) {
-      const span = text.append('tspan').attr('class', `tok tok-${tok.cls}`).text(tok.text);
-      if (tok.lvar !== undefined) span.attr('data-lvar', tok.lvar);
+      const walked = tok.from !== undefined;
+      const span = text.append('tspan').attr('class', `tok tok-${tok.cls}${walked ? ' tok-walked' : ''}`).text(tok.text);
+      if (tok.lvar !== undefined || walked) span.attr('data-lvar', tok.lvar ?? tok.from!);
+      if (walked) span.append('title').text(`${tok.via} ↦`);
     }
     return;
   }
@@ -122,7 +127,7 @@ export function drawNode(g: G, node: TreeNode, names: VarNames) {
 }
 
 /** Outline used to flash a node that the last step created or rewrote. */
-export function drawPulse(g: G, node: TreeNode, names: VarNames) {
+export function drawPulse(g: G, node: TreeNode, names: VarNames, walk = false) {
   g.selectAll('.pulse').remove();
-  shape(g, node, names, 'pulse').lower();
+  shape(g, node, names, 'pulse', walk).lower();
 }

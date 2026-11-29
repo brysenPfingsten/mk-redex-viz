@@ -8,7 +8,9 @@ export type Term =
   | { k: 'lvar'; v: number }
   | { k: 'pvar'; v: string }
   | { k: 'rvar'; v: number }
-  | { k: 'list'; items: Term[]; tail?: Term };
+  | { k: 'list'; items: Term[]; tail?: Term }
+  /** Display only: a value shown in place of logic variable `from`, which it is bound to. */
+  | { k: 'walked'; from: number; term: Term };
 
 /** A state's "current answer": the query variables as run* would print them. */
 export interface Reified {

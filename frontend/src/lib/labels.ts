@@ -1,35 +1,44 @@
-import type { TreeNode, VarNames } from '../types';
-import { termTokens, type Token } from './terms';
+import type { State, Term, TreeNode, VarNames } from '../types';
+import { subMap, termTokens, walkMarked, type Token } from './terms';
 
 const op = (text: string): Token => ({ text, cls: 'op' });
 const punct = (text: string): Token => ({ text, cls: 'punct' });
 
-function goalTokens(node: TreeNode, names: VarNames): Token[] | null {
+function goalTokens(node: TreeNode, names: VarNames, state: State | undefined): Token[] | null {
+  const sub = state && subMap(state);
+  const term = (t: Term) => termTokens(sub ? walkMarked(t, sub) : t, names);
   switch (node.type) {
     case 'Unify':
     case 'Disequality':
       return [
         punct('('), op(node.type === 'Unify' ? '==' : '=/='), punct(' '),
-        ...termTokens(node.left, names), punct(' '), ...termTokens(node.right, names), punct(')'),
+        ...term(node.left), punct(' '), ...term(node.right), punct(')'),
       ];
     case 'Rel-Call':
-      return [
-        punct('('), op(node.rel),
-        ...node.args.flatMap((a) => [punct(' '), ...termTokens(a, names)]),
-        punct(')'),
-      ];
+      return [punct('('), op(node.rel), ...node.args.flatMap((a) => [punct(' '), ...term(a)]), punct(')')];
     case 'Fresh':
       return [punct('('), op('fresh'), punct(` (${node.vars.join(' ')}) …)`)];
     case 'Proceed':
-      return goalTokens(node.goal, names);
+      return goalTokens(node.goal, names, state);
     default:
       return null;
   }
 }
 
-/** Source-like label for nodes drawn as text boxes; null for nodes drawn as glyphs. */
-export function nodeLabel(node: TreeNode, names: VarNames): Token[] | null {
-  return goalTokens(node, names);
+/**
+ * Source-like label for nodes drawn as text boxes; null for nodes drawn as
+ * glyphs. With `walk`, a goal paired with a state shows its terms walked
+ * through that state's substitution.
+ */
+export function nodeLabel(node: TreeNode, names: VarNames, walk = false): Token[] | null {
+  return goalTokens(node, names, walk ? node.state : undefined);
+}
+
+/** Whether walking changes how the node's goal reads. */
+export function walkChanges(node: TreeNode, names: VarNames): boolean {
+  if (!node.state) return false;
+  const text = (ts: Token[] | null) => ts?.map((t) => t.text).join('') ?? '';
+  return text(nodeLabel(node, names, true)) !== text(nodeLabel(node, names));
 }
 
 const DESCRIPTIONS: Record<TreeNode['type'], string> = {

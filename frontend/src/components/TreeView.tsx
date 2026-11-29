@@ -15,7 +15,7 @@ const COUSIN_GAP = 46;
 
 type PNode = d3.HierarchyPointNode<TreeNode>;
 type Point = { x: number; y: number };
-type Drawn = SVGGElement & { __drawn?: TreeNode; __names?: VarNames; __extra?: string };
+type Drawn = SVGGElement & { __drawn?: TreeNode; __names?: VarNames; __extra?: string; __walk?: boolean };
 
 const BADGE_H = 20;
 const BADGE_GAP = 8;
@@ -27,9 +27,10 @@ function drawFold(
   node: TreeNode,
   extra: string,
   onToggle: { current: (node: TreeNode) => void },
+  walk: boolean,
 ) {
   if (!extra) return;
-  const below = nodeSize(node, new Map()).h / 2;
+  const below = nodeSize(node, new Map(), walk).h / 2;
   const toggle = (e: MouseEvent) => {
     e.stopPropagation();
     onToggle.current(node);
@@ -62,6 +63,8 @@ interface Props {
   /** Ids of the nodes whose subtrees are collapsed. */
   collapsed: ReadonlySet<number>;
   onToggle: (node: TreeNode) => void;
+  /** Show goals with their terms walked through their state. */
+  walk: boolean;
   onSelect: (node: TreeNode | null) => void;
   animMs: number;
   follow: boolean;
@@ -72,8 +75,8 @@ interface Props {
 /** The search tree, drawn with d3 and animated between steps. */
 export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
   {
-    tree, changed, names, queryVars, selectedId, goalHighlight, regionCall, collapsed, onToggle, onSelect, animMs, follow,
-    fitKey,
+    tree, changed, names, queryVars, selectedId, goalHighlight, regionCall, collapsed, onToggle, walk, onSelect, animMs,
+    follow, fitKey,
   },
   ref,
 ) {
@@ -173,7 +176,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
     const sizeOf = (n: TreeNode) => {
       let s = sizes.get(n);
       if (!s) {
-        s = nodeSize(n, names);
+        s = nodeSize(n, names, walk);
         if (folded(n)) s = { w: Math.max(s.w, textWidth(badgeOf(n)) + 20), h: s.h + 2 * (BADGE_GAP + BADGE_H) };
         sizes.set(n, s);
       }
@@ -295,15 +298,16 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
       .each(function (d) {
         const g = this as Drawn;
         const extra = folded(d.data) ? badgeOf(d.data) : d.data.children?.length ? 'toggle' : '';
-        if (g.__drawn !== d.data || g.__names !== names || g.__extra !== extra) {
+        if (g.__drawn !== d.data || g.__names !== names || g.__extra !== extra || g.__walk !== walk) {
           const sel = d3.select(g);
-          drawNode(sel, d.data, names);
-          drawFold(sel, d.data, extra, onToggleRef);
+          drawNode(sel, d.data, names, walk);
+          drawFold(sel, d.data, extra, onToggleRef, walk);
           g.__drawn = d.data;
           g.__names = names;
           g.__extra = extra;
+          g.__walk = walk;
         }
-        if (pulsing.has(nodeId(d.data))) drawPulse(d3.select(g), d.data, names);
+        if (pulsing.has(nodeId(d.data))) drawPulse(d3.select(g), d.data, names, walk);
       })
       .transition(t)
       .style('opacity', 1)
@@ -347,7 +351,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
         }
       }
     }
-  }, [tree, names, changed, animMs, follow, fitKey, collapsed]);
+  }, [tree, names, changed, animMs, follow, fitKey, collapsed, walk]);
 
   useEffect(() => {
     const inCall = (n: TreeNode): boolean => regionCall !== undefined && isWithin(n, regionCall);
@@ -376,7 +380,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
       </svg>
       {hover && (hover.node.state || 'id' in hover.node) && (
         <div className="hover-card" style={{ left: hover.x + 14, top: hover.y + 14 }}>
-          <NodeTitle node={hover.node} names={names} />
+          <NodeTitle node={hover.node} names={names} walk={walk} />
           {hover.node.state && (
             <div className="hover-answer">
               <span className="muted">{queryVars.join(' ')} = </span>
