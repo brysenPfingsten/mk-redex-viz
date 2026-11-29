@@ -167,7 +167,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
         const goal = call !== undefined && !(parent && isWithin(parent, call)) ? callGoal(call) : undefined;
         const label = goal && nodeLabel(goal, names);
         const callText = label ? truncateTokens(label, CALL_LABEL_CHARS).map((tk) => tk.text).join('') + '  ' : '';
-        badges.set(n, (b = callText + parts.join(' · ')));
+        badges.set(n, (b = callText + parts.join(', ')));
       }
       return b;
     };
@@ -200,7 +200,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
       }
       return { x: d.x, y: d.y };
     };
-    const hiddenNow = (d: PNode) => present.has(nodeId(d.data));
+    const hiddenNow = (d: PNode) => present.has(nodeId(d.data)) && !next.has(nodeId(d.data));
     const pulsing = new Set(changed);
     for (const d of nodes) {
       if (folded(d.data) && d.data.children!.some((c) => subtreeHas(c, changed))) pulsing.add(nodeId(d.data));
@@ -293,7 +293,9 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
             .remove();
         },
       )
-      .attr('class', (d) => `node ${d.data.state || 'id' in d.data ? 'clickable' : ''} ${folded(d.data) ? 'collapsed' : ''}`)
+      .classed('node', true)
+      .classed('clickable', (d) => !!d.data.state || 'id' in d.data)
+      .classed('collapsed', (d) => folded(d.data))
       .classed('pointed', (d) => nodeId(d.data) === pointed.current)
       .each(function (d) {
         const g = this as Drawn;

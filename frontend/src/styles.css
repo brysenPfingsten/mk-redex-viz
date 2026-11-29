@@ -165,7 +165,7 @@ button.icon { width: 30px; padding: 0; display: inline-grid; place-items: center
 .ring-partial-answer { stroke: var(--c-answer); }
 .node.selected .shape { stroke: var(--accent); stroke-width: 3px; }
 .node.goal-hl .shape { stroke: var(--accent); stroke-width: 3px; stroke-dasharray: 4 3; }
-.tree-svg.has-region .node:not(.in-call) > *, .tree-svg.has-region .link:not(.in-call) { opacity: 0.35; transition: opacity 0.2s; }
+.tree-svg.has-region .node:not(.in-call) > :not(.fold-toggle), .tree-svg.has-region .link:not(.in-call) { opacity: 0.35; transition: opacity 0.2s; }
 .fold-toggle { cursor: pointer; opacity: 0; transition: opacity 0.15s; }
 .node.pointed .fold-toggle, .node.selected .fold-toggle { opacity: 1; }
 .fold-toggle circle { fill: var(--panel); stroke: var(--border); }
