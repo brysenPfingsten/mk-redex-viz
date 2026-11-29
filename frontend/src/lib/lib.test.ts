@@ -14,7 +14,9 @@ describe('termText prints like miniKanren', () => {
     expect(termText(sym('cat'), names)).toBe('cat');
     expect(termText({ k: 'str', v: 'hi "x"' }, names)).toBe('"hi \\"x\\""');
     expect(termText({ k: 'bool', v: false }, names)).toBe('#f');
-    expect(termText({ k: 'num', v: 42 }, names)).toBe('42');
+    expect(termText({ k: 'num', v: '42' }, names)).toBe('42');
+    expect(termText({ k: 'num', v: '-1/2' }, names)).toBe('-1/2');
+    expect(termText({ k: 'num', v: '2+5i' }, names)).toBe('2+5i');
     expect(termText({ k: 'nil' }, names)).toBe('()');
     expect(termText({ k: 'rvar', v: 1 }, names)).toBe('_.1');
   });
@@ -26,7 +28,7 @@ describe('termText prints like miniKanren', () => {
   it('prints proper and improper lists', () => {
     expect(termText(list([sym('a'), sym('b')]), names)).toBe('(a b)');
     expect(termText(list([sym('a')], { k: 'rvar', v: 0 }), names)).toBe('(a . _.0)');
-    expect(termText(list([list([{ k: 'num', v: 1 }]), { k: 'nil' }]), names)).toBe('((1) ())');
+    expect(termText(list([list([{ k: 'num', v: '1' }]), { k: 'nil' }]), names)).toBe('((1) ())');
   });
   it('truncates', () => {
     const toks = truncateTokens(termTokens(list([sym('alpha'), sym('beta')]), names), 8);

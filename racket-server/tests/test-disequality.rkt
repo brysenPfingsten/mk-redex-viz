@@ -35,8 +35,8 @@
 (define MEMBERO '(((∃
     (x:q)
     (r:membero
-     ((nat 1) : ((nat 2) : empty))
-     (nat 2)
+     ((num 1) : ((num 2) : empty))
+     (num 2)
      x:q
      "r11")
     "f10")
@@ -54,46 +54,46 @@
       "c1")
      "f0")))))
 
-(define TEMP '(((1 =? (nat 2) "u8")
+(define TEMP '(((1 =? (num 2) "u8")
     (state
-     ((2 ((nat 2) : empty))
-      (1 (nat 1)))
+     ((2 ((num 2) : empty))
+      (1 (num 1)))
      ()
      3
      (((1 : 2)
        =?
-       ((nat 1)
+       ((num 1)
         :
-        ((nat 2) : empty))
+        ((num 2) : empty))
        "u2"))
      "s"))
    ×
-   (((nat 1)
+   (((num 1)
      :
-     ((nat 2) : empty))
+     ((num 2) : empty))
     =?
     0
     "u9")))
 (redex-match L (in-hole Ex (g σ)) TEMP)
 
 ;; (stepper red MEMBERO)
-;; (define TEMP '(((1 =? (nat 2) "u8")
+;; (define TEMP '(((1 =? (num 2) "u8")
 ;;     (state
-;;      ((2 ((nat 2) : empty))
-;;       (1 (nat 1)))
+;;      ((2 ((num 2) : empty))
+;;       (1 (num 1)))
 ;;      ()
 ;;      3
 ;;      (((1 : 2)
 ;;        =?
-;;        ((nat 1)
+;;        ((num 1)
 ;;         :
-;;         ((nat 2) : empty))
+;;         ((num 2) : empty))
 ;;        "u2"))
 ;;      "s"))
 ;;    ×
-;;    (((nat 1)
+;;    (((num 1)
 ;;      :
-;;      ((nat 2) : empty))
+;;      ((num 2) : empty))
 ;;     =?
 ;;     0
 ;;     "u9")))

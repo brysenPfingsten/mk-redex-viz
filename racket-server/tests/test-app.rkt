@@ -23,7 +23,8 @@ EOF
 (define PROGRAMS
   (list APPENDO
         "(run* (q) (conde [(== q 1)] [(=/= q 2) (== q 2)] [fail] [succeed]))"
-        "(run* (q) (fresh (x y) (== x (list y)) (== y (list x))))"))
+        "(run* (q) (fresh (x y) (== x (list y)) (== y (list x))))"
+        "(run* (q) (conde [(== q -1/2)] [(== q 2.5e10)] [(== q 1+2i)] [(== q 123456789012345678901234567890)]))"))
 
 ;; apply-patch : jsexpr (listof natural) jsexpr -> jsexpr
 (define (apply-patch tree path node)
@@ -56,6 +57,11 @@ EOF
           ['() '()])))
 
 (define-test-suite APP
+  (test-case "numbers are sent as Racket prints them"
+    (define t (final-tree "(run* (q) (== q '(-1/2 2.5 1+2i 123456789012345678901234567890)))" "microKanren"))
+    (define items (hash-ref (hash-ref (hash-ref (hash-ref t 'state) 'answer) 'value) 'items))
+    (check-equal? (map (λ (i) (hash-ref i 'v)) items) '("-1/2" "2.5" "1+2i" "123456789012345678901234567890")))
+
   (test-case "every model ends a finished run with one Answer node per answer"
     (for ([m models])
       (check-equal? (stream-types (final-tree FISH (model-id m))) '("Answer" "Answer" "Answer") (model-id m))

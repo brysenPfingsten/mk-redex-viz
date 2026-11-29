@@ -54,7 +54,7 @@
   ;----------------------Terms---------------------------
   [t c              ; Logic variables
      (sym string)   ; String
-     (nat natural)  ; Naturals
+     (num number)   ; Numbers
      boolean
      string
      x        ; Parameters
@@ -67,7 +67,7 @@
   [x (variable-prefix x:)]  ; to account for arbitrary parameter names
   [c natural]               ; Logic variables
   [o (sym string)           ; Tagged string  = symbol
-     (nat natural)          ; Tagged natural = natural (not logic variable)
+     (num number)           ; Tagged number (not a logic variable)
      boolean
      string]
   [σ (state sub dis c trail o)] ; State

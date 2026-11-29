@@ -74,9 +74,9 @@
     (check-false (term (unify 0 (1 : empty) ((2 (0 : empty)) (1 (2 : empty))))))
     (check-false (term (unify 0 (0 : empty) ())))
     (check-true  (term (occurs? 0 (1 : empty) ((1 (0 : empty))))))
-    (check-false (term (occurs? 0 (1 : empty) ((1 (nat 5))))))
-    (check-equal? (term (unify 0 (1 : empty) ((1 (nat 5)))))
-                  (term ((0 (1 : empty)) (1 (nat 5))))))
+    (check-false (term (occurs? 0 (1 : empty) ((1 (num 5))))))
+    (check-equal? (term (unify 0 (1 : empty) ((1 (num 5)))))
+                  (term ((0 (1 : empty)) (1 (num 5))))))
 
   (test-case "x = (y) ∧ y = (x) has no answers"
     (define-values (p _)

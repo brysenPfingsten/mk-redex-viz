@@ -2,7 +2,7 @@
 export type Term =
   | { k: 'sym'; v: string }
   | { k: 'str'; v: string }
-  | { k: 'num'; v: number }
+  | { k: 'num'; v: string }
   | { k: 'bool'; v: boolean }
   | { k: 'nil' }
   | { k: 'lvar'; v: number }

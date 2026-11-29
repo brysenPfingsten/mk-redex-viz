@@ -44,7 +44,7 @@ export const language: languages.IMonarchLanguage = {
     root: [
       [/#\|/, 'comment', '@comment'],
       [/;.*/, 'comment'],
-      [/[+-]?\d+(\.\d+)?/, 'number'],
+      [/(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:\/\d+)?|[+-](?:inf|nan)\.[0f])(?:[+-](?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:\/\d+)?|(?:inf|nan)\.[0f])?i)?(?![\w\-?!*/.])/, 'number'],
       [/"/, { token: 'string.quote', next: '@string' }],
       [/\b(defrel|fresh|conde|case|do|let|loop|if|else|when|cons|car|cdr|cond|lambda|lambda\*|syntax-rules|format|set!|quote|eval|append|list|list\?|member\?|load)\b/, 'keyword'],
       [/#(?:true|false)\b/, 'constant'],

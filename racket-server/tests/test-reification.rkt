@@ -15,7 +15,7 @@
     [(rvar n) (string->symbol (format "_.~a" n))]
     ['empty '()]
     [(list 'sym s) (string->symbol s)]
-    [(list 'nat n) n]
+    [(list 'num n) n]
     [(? model-pair?) (cons (term->sexp (car t)) (term->sexp (caddr t)))]
     [_ t]))
 
@@ -40,7 +40,7 @@
     [(? exact-nonnegative-integer?) (var-name t)]
     ['empty ''()]
     [(list 'sym s) `',(string->symbol s)]
-    [(list 'nat n) n]
+    [(list 'num n) n]
     [(? model-pair?) `(cons ,(term->mk (car t)) ,(term->mk (caddr t)))]
     [_ t]))
 
@@ -98,6 +98,47 @@
     ((run* (q) (fresh (x y) (=/= (cons x y) q) (== q (cons 1 y)))))
     ((run* (q) (fresh (a b) (== q `(,a . ,b)) (=/= a "str") (=/= b #t))))))
 
+;; model-answers : string -> (listof s-expression)
+;; Purpose: The answers the model gives for a program, run to completion.
+(define (model-answers src)
+  (define-values (p _) (parse-program src))
+  (define n (length (cadr (car (car p)))))
+  (define final
+    (let loop ([p p] [fuel 2000])
+      (match (mmk:step-once p)
+        [(cons (list _ p^) _) #:when (> fuel 0) (loop p^ (sub1 fuel))]
+        [_ (car p)])))
+  (let collect ([t final])
+    (match t
+      [(list (list '⊤ (list 'state sub dis _ ...)) '+ rest)
+       (cons (reified->sexp (reify sub dis n)) (collect rest))]
+      [(list '⊤ (list 'state sub dis _ ...)) (list (reified->sexp (reify sub dis n)))]
+      [_ '()])))
+
+;; mk-answers : string -> (listof s-expression)
+(define (mk-answers src)
+  (define in (open-input-string src))
+  (parameterize ([current-namespace mk-ns])
+    (let loop ([last #f])
+      (define form (read in))
+      (if (eof-object? form) last (loop (eval form))))))
+
+(define (same-answers? a b)
+  (equal? (sort (map normalise a) string<? #:key ~s) (sort (map normalise b) string<? #:key ~s)))
+
+(define NUMERIC-PROGRAMS
+  '("(run* (q) (== q -11))"
+    "(run* (q) (== q 12.5))"
+    "(run* (q) (== q 2+5i))"
+    "(run* (q) (== q 1/2))"
+    "(run* (q) (== q 123456789012345678901234567890))"
+    "(run* (q) (== q +inf.0))"
+    "(run* (q) (== q '(1 -2.5 3/4 -1-1i)))"
+    "(run* (q) (== q 1) (== q 1.0))"
+    "(run* (q) (conde [(== q 1)] [(== q 1.0)] [(== q -0.0)]) (=/= q 1))"
+    "(run* (q) (fresh (x) (== x -7) (== q `(,x . ,x))))"
+    "(defrel (membero x l)\n  (fresh (a d)\n    (== l (cons a d))\n    (conde [(== a x)] [(=/= a x) (membero x d)])))\n(run* (q) (membero q '(-1 0.5 2/3 -1)))"))
+
 (define-test-suite REIFICATION
   (test-case "reification of hand-written states"
     (check-equal? (reified->sexp (reify '((0 (sym "cat"))) '() 1)) 'cat)
@@ -106,7 +147,7 @@
     (check-equal? (reified->sexp (reify '() '(((sym "cat") 0)) 1)) '(_.0 (=/= ((_.0 cat)))))
     (check-equal? (reified->sexp (reify '((1 (0 : empty))) '() 1)) '_.0)
     (check-equal? (reified->sexp (reify '((0 (1 : empty))) '() 2)) '((_.0) _.0))
-    (check-equal? (reified->sexp (reify '((0 (nat 1)) (1 #t)) '() 2)) '(1 #t))
+    (check-equal? (reified->sexp (reify '((0 (num 1)) (1 #t)) '() 2)) '(1 #t))
     (check-equal? (reified->sexp (reify '((0 ("hi" : (#f : empty)))) '() 1)) '("hi" #f))
     (check-equal? (reified->sexp (reify '() '((5 (sym "bear"))) 1)) '_.0)
     (check-equal? (reified->sexp (reify '((0 (sym "cat"))) '((0 (sym "dog"))) 1)) 'cat))
@@ -120,6 +161,12 @@
       (check-equal? (normalise (reified->sexp (reify sub dis n)))
                     (normalise (oracle sub dis n))
                     (format "sub=~s dis=~s" sub dis))))
+
+  (test-case "numeric constants give the same answers as hosted-minikanren"
+    (for ([src NUMERIC-PROGRAMS])
+      (define ours (model-answers src))
+      (define theirs (mk-answers src))
+      (check-true (same-answers? ours theirs) (format "~a\n model: ~s\n mk:    ~s" src ours theirs))))
 
   (test-case "JSON encoding keeps improper tails"
     (check-equal? (reified->jsexpr (reify '((0 ((sym "a") : 1))) '() 1))

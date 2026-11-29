@@ -60,7 +60,7 @@
     [(konst s) #:when (symbol? s) `(sym ,(symbol->string s))]
     [(konst s) #:when (string? s) s]
     [(konst b) #:when (boolean? b) b]
-    [(konst n) #:when (number? n) `(nat ,n)]))
+    [(konst n) #:when (number? n) `(num ,n)]))
 
 ;; transpile : AST natural (string span -> void) -> (values model-term natural)
 ;; Purpose: Compiles the AST into the model's language, numbering goals in

@@ -3,7 +3,7 @@
 ;;
 ;;   (sym "cat")          {"k":"sym",  "v":"cat"}
 ;;   "hi"                 {"k":"str",  "v":"hi"}
-;;   (nat 3)              {"k":"num",  "v":3}
+;;   (num -2.5)           {"k":"num",  "v":"-2.5"}   ; as Racket prints it
 ;;   #t                   {"k":"bool", "v":true}
 ;;   empty                {"k":"nil"}
 ;;   5   (logic var)      {"k":"lvar", "v":5}
@@ -35,7 +35,7 @@
   (match t
     ['empty (hasheq 'k "nil")]
     [(list 'sym (? string? s)) (hasheq 'k "sym" 'v s)]
-    [(list 'nat (? exact-nonnegative-integer? n)) (hasheq 'k "num" 'v n)]
+    [(list 'num (? number? n)) (hasheq 'k "num" 'v (number->string n))]
     [(? string?) (hasheq 'k "str" 'v t)]
     [(? boolean?) (hasheq 'k "bool" 'v t)]
     [(? exact-nonnegative-integer?) (hasheq 'k "lvar" 'v t)]
