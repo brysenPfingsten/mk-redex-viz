@@ -46,7 +46,22 @@
     ((run* (q) (fresh (x y) (== x (list y)) (== y (list x)))))
     ((run* (q) (conde [fail] [succeed (== q 'ok)])))))
 
+;; steps-of: (p -> (listof (list string p))) p -> (listof p)
+;; Purpose: Every program a run passes through, including the first.
+(define (steps-of step-once prog [fuel 5000])
+  (let loop ([p prog] [n fuel] [acc '()])
+    (match (step-once p)
+      [(cons (list _ p^) _) #:when (> n 0) (loop p^ (sub1 n) (cons p acc))]
+      [_ (reverse (cons p acc))])))
+
 (define-test-suite REGRESSIONS
+  (test-case "every step of every relation keeps the program well-formed"
+    (for* ([src AGREEMENT-PROGRAMS]
+           [step-once (list mmk:step-once dfs:step-once dmitry:step-once)])
+      (define-values (p _) (parse-prog src))
+      (for ([q (steps-of step-once p)])
+        (check-true (judgment-holds (closed-program? ,q)) (~s q)))))
+
   (test-case "µKanren, DFS and dmitry relations find the same answers"
     (for ([src AGREEMENT-PROGRAMS])
       (define-values (p _) (parse-prog src))

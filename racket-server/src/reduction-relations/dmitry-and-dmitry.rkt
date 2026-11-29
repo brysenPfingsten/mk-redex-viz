@@ -19,7 +19,6 @@ and then CPS and Defunc it.
 
 (define dmitry-and-dmitry
   (reduction-relation L
-                      #:domain (side-condition (name prog p) (judgment-holds (closed-program? prog)))
 
                       [--> ((in-hole Ex ((r_1 t ... o) σ))
                             ((r_0 (x_0 ...) g_0) ... (r_1 (x_1 ...) g_1) (r_2 (x_2 ...) g_2) ...))
