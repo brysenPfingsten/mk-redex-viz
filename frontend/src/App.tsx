@@ -1,0 +1,316 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from './api';
+import { CodeEditor } from './components/CodeEditor';
+import { Help } from './components/Help';
+import { Inspector } from './components/Inspector';
+import { SplitPane } from './components/SplitPane';
+import { SPEEDS, Timeline } from './components/Timeline';
+import { TreeView, type TreeViewHandle } from './components/TreeView';
+import { useRun } from './hooks/useRun';
+import { examples } from './lib/examples';
+import { load, save } from './lib/storage';
+import { answerStates, nodeId } from './lib/tree';
+import type { Model, TreeNode } from './types';
+
+const FALLBACK_MODELS: Model[] = [
+  { id: 'microKanren', label: 'µKanren' },
+  { id: 'dfs', label: 'DFS' },
+  { id: 'dmitry', label: 'Dmitry et al.' },
+];
+
+/** Path from the root to the first node satisfying pred, or null. */
+function findPath(tree: TreeNode, pred: (n: TreeNode) => boolean): TreeNode[] | null {
+  if (pred(tree)) return [tree];
+  for (const c of tree.children ?? []) {
+    const hit = findPath(c, pred);
+    if (hit) return [tree, ...hit];
+  }
+  return null;
+}
+
+function usePersisted<T>(key: string, initial: T) {
+  const [v, setV] = useState<T>(() => load(key, initial));
+  useEffect(() => save(key, v), [key, v]);
+  return [v, setV] as const;
+}
+
+function isTyping(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null;
+  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || !!el.closest('.monaco-editor'));
+}
+
+export default function App() {
+  const prefersDark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const [dark, setDark] = usePersisted('dark', prefersDark);
+  const [code, setCode] = usePersisted('code', examples[0].code);
+  const [modelId, setModelId] = usePersisted('model', 'microKanren');
+  const [speed, setSpeed] = usePersisted<number>('speed', 2);
+  const [follow, setFollow] = usePersisted('follow', true);
+  const [inspectorOpen, setInspectorOpen] = usePersisted('inspector', true);
+  const [models, setModels] = useState<Model[]>(FALLBACK_MODELS);
+  const [playing, setPlaying] = useState(false);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selectedStateId = useRef<string | null>(null);
+  const [goalHighlight, setGoalHighlight] = useState<string | null>(null);
+  const [hoveredVar, setHoveredVar] = useState<string | null>(null);
+  const treeRef = useRef<TreeViewHandle>(null);
+
+  const run = useRun();
+  const s = run.state;
+  const running = s.phase === 'running' ? s : null;
+  const step = running?.steps[running.cursor] ?? null;
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  }, [dark]);
+
+  useEffect(() => {
+    api.models().then(setModels, () => {});
+  }, []);
+
+  useEffect(() => {
+    const onOver = (e: MouseEvent) => {
+      const el = (e.target as Element | null)?.closest?.('[data-lvar]');
+      setHoveredVar(el?.getAttribute('data-lvar') ?? null);
+    };
+    document.addEventListener('mouseover', onOver);
+    return () => document.removeEventListener('mouseover', onOver);
+  }, []);
+
+  const selectedPath = useMemo(() => {
+    if (!step) return null;
+    return (
+      (selectedId !== null && findPath(step.tree, (n) => nodeId(n) === selectedId)) ||
+      (selectedStateId.current && findPath(step.tree, (n) => n.state?.id === selectedStateId.current)) ||
+      null
+    );
+  }, [step, selectedId]);
+  const selectedNode = selectedPath?.[selectedPath.length - 1] ?? null;
+  const selectedState = selectedPath?.findLast((n) => n.state)?.state ?? null;
+
+  const select = useCallback((node: TreeNode | null) => {
+    setSelectedId(node ? nodeId(node) : null);
+    selectedStateId.current = node?.state?.id ?? null;
+    setGoalHighlight(node && 'id' in node ? node.id : null);
+  }, []);
+
+  const startRun = async () => {
+    setPlaying(false);
+    const init = await run.start(code, modelId);
+    if (init) select(init.tree);
+  };
+
+  const stopRun = () => {
+    setPlaying(false);
+    select(null);
+    run.reset();
+  };
+
+  const atEnd = !!running && running.done && running.cursor === running.steps.length - 1;
+  useEffect(() => {
+    if (!playing) return;
+    if (atEnd) {
+      setPlaying(false);
+      return;
+    }
+    const t = setInterval(run.next, 1000 / speed);
+    return () => clearInterval(t);
+  }, [playing, speed, atEnd, run.next]);
+
+  useEffect(() => {
+    if (!running) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const actions: Record<string, () => void> = {
+        ArrowRight: run.next,
+        ArrowLeft: run.prev,
+        ' ': () => setPlaying((p) => !p),
+        Home: () => run.goTo(0),
+        End: () => run.goTo(running.steps.length - 1),
+        ']': run.nextAnswer,
+        '[': run.prevAnswer,
+        f: () => treeRef.current?.fit(),
+        i: () => setInspectorOpen((o) => !o),
+      };
+      const action = actions[e.key];
+      if (action) {
+        e.preventDefault();
+        if (e.key !== ' ') setPlaying(false);
+        action();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [running, run, setInspectorOpen]);
+
+  const answers = step ? answerStates(step.tree) : [];
+  const animMs = playing ? Math.min(320, 800 / speed) : 320;
+  const error = s.error;
+
+  const tree = running && step && (
+    <TreeView
+      ref={treeRef}
+      tree={step.tree}
+      changed={step.changed}
+      names={running.names}
+      queryVars={running.queryVars}
+      selectedId={selectedNode ? nodeId(selectedNode) : null}
+      goalHighlight={goalHighlight}
+      onSelect={select}
+      animMs={animMs}
+      follow={follow}
+      fitKey={running.runId}
+    />
+  );
+
+  return (
+    <div className="app">
+      {hoveredVar !== null && (
+        <style>{`span[data-lvar="${CSS.escape(hoveredVar)}"]{background:var(--var-hl);border-radius:3px}tspan[data-lvar="${CSS.escape(hoveredVar)}"]{fill:var(--accent);font-weight:700}`}</style>
+      )}
+      <header className="topbar">
+        <a href="https://minikanren.org" target="_blank" rel="noreferrer" className="brand">
+          <img src={dark ? '/mk_logo_white.png' : '/mk_logo_black.png'} alt="miniKanren" />
+        </a>
+        <select
+          aria-label="Example programs"
+          value=""
+          disabled={!!running}
+          onChange={(e) => {
+            const ex = examples.find((x) => x.label === e.target.value);
+            if (ex) setCode(ex.code);
+          }}
+        >
+          <option value="" disabled>
+            Examples…
+          </option>
+          {examples.map((ex) => (
+            <option key={ex.label} value={ex.label}>
+              {ex.label}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Semantics" value={modelId} disabled={!!running} onChange={(e) => setModelId(e.target.value)} title="Reduction semantics">
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+        {running ? (
+          <button className="primary" onClick={stopRun} title="Stop and edit the program">
+            Edit
+          </button>
+        ) : (
+          <button className="primary" onClick={startRun} disabled={s.phase === 'starting'}>
+            {s.phase === 'starting' ? 'Starting…' : 'Run'}
+          </button>
+        )}
+        <div className="spacer" />
+        {running && (
+          <>
+            <button onClick={() => treeRef.current?.fit()} title="Fit tree to view (F)">
+              Fit
+            </button>
+            <label className="check" title="Pan to the part of the tree that changed">
+              <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+              Follow
+            </label>
+            <button className={inspectorOpen ? 'on' : ''} onClick={() => setInspectorOpen((o) => !o)} title="Toggle state inspector (I)">
+              Inspector
+            </button>
+          </>
+        )}
+        <Help />
+        <button className="icon" onClick={() => setDark((d) => !d)} title="Toggle dark mode" aria-label="Toggle dark mode">
+          {dark ? '☀' : '☾'}
+        </button>
+      </header>
+
+      <SplitPane side="left" initial={420} min={240} max={1000} storageKey="editorWidth" className="main">
+        <CodeEditor
+          value={code}
+          onChange={setCode}
+          tagged={running?.html ?? null}
+          dark={dark}
+          goalHighlight={goalHighlight}
+          onTagClick={setGoalHighlight}
+        />
+        <div className="stage">
+          {error && (
+            <div className="banner" role="alert">
+              <pre>{error}</pre>
+              <button className="icon" onClick={run.dismissError} aria-label="Dismiss">
+                ✕
+              </button>
+            </div>
+          )}
+          {running && step ? (
+            inspectorOpen ? (
+              <SplitPane side="right" initial={380} min={260} max={900} storageKey="inspectorWidth" className="stage-split">
+                {tree}
+                <Inspector
+                  node={selectedNode}
+                  state={selectedState}
+                  answers={answers}
+                  names={running.names}
+                  queryVars={running.queryVars}
+                  onSelectGoal={setGoalHighlight}
+                  onSelectAnswer={(i) => {
+                    let n: TreeNode | undefined = step.tree;
+                    for (let k = 0; k < i && n; k++) n = n.children?.[0];
+                    if (n) select(n);
+                  }}
+                />
+              </SplitPane>
+            ) : (
+              tree
+            )
+          ) : (
+            <div className="placeholder">
+              <p>
+                Write a program with <code>defrel</code> and a <code>run</code> query, then press <strong>Run</strong> to step through
+                its search tree.
+              </p>
+            </div>
+          )}
+        </div>
+      </SplitPane>
+
+      {running && (
+        <Timeline
+          steps={running.steps}
+          cursor={running.cursor}
+          visited={running.visited}
+          done={running.done}
+          fetching={running.fetching}
+          seeking={running.seek !== null}
+          playing={playing}
+          speed={speed}
+          onGoTo={(i) => {
+            setPlaying(false);
+            run.goTo(i);
+          }}
+          onPrev={() => {
+            setPlaying(false);
+            run.prev();
+          }}
+          onNext={() => {
+            setPlaying(false);
+            run.next();
+          }}
+          onPrevAnswer={() => {
+            setPlaying(false);
+            run.prevAnswer();
+          }}
+          onNextAnswer={() => {
+            setPlaying(false);
+            run.nextAnswer();
+          }}
+          onTogglePlay={() => setPlaying((p) => !p)}
+          onSpeed={(v) => setSpeed(SPEEDS.includes(v as (typeof SPEEDS)[number]) ? v : 2)}
+        />
+      )}
+    </div>
+  );
+}

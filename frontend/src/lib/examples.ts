@@ -90,12 +90,16 @@ const membero = `(defrel (membero l x out)
 
 (run* (q) (membero (list 'dog 'lion 'bear 'giraffe 'lion) 'lion q))`
 
-export const exampleProgs = [
-  { value: "", label: "Examples"},
-  { value: appendo, label: "appendo" },
-  { value: appendoh1, label: "appendoh 1" },
-  { value: appendoh2, label: "appendoh 2" },
-  { value: same, label: "same"},
-  { value: div3o, label: "div3o" },
-  { value: membero, label: "membero" },
-]
+export interface Example {
+  label: string;
+  code: string;
+}
+
+export const examples: Example[] = [
+  { label: 'appendo', code: appendo },
+  { label: 'appendoh 1', code: appendoh1 },
+  { label: 'appendoh 2', code: appendoh2 },
+  { label: 'same', code: same },
+  { label: 'div3o', code: div3o },
+  { label: 'membero', code: membero },
+];

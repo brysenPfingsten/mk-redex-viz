@@ -50,9 +50,9 @@ export const language: languages.IMonarchLanguage = {
       [/#(?:true|false)\b/, 'constant'],
       [/#t|#f/, 'constant'],
       [/\b(eq\?|eqv\?|equal\?|and|or|not|null\?)\b/, 'operator'],
-      [/'[a-zA-Z_][\w\-\?\!\*]*/, 'type.symbol'],
-      [/[a-zA-Z_#][a-zA-Z0-9_\-\?\!\*]*/, 'identifier'],
-      [/[()\[\]{}]/, '@brackets']
+      [/'[a-zA-Z_][\w\-?!*]*/, 'type.symbol'],
+      [/[a-zA-Z_#][a-zA-Z0-9_\-?!*]*/, 'identifier'],
+      [/[()[\]{}]/, '@brackets']
     ],
     comment: [
       [/[^#|]+/, 'comment'],
