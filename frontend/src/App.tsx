@@ -40,8 +40,7 @@ function isTyping(e: KeyboardEvent) {
 }
 
 export default function App() {
-  const prefersDark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  const [dark, setDark] = usePersisted('dark', prefersDark);
+  const [dark, setDark] = usePersisted('dark', false);
   const [code, setCode] = usePersisted('code', examples[0].code);
   const [modelId, setModelId] = usePersisted('model', 'microKanren');
   const [speed, setSpeed] = usePersisted<number>('speed', 2);
