@@ -166,6 +166,14 @@ button.icon { width: 30px; padding: 0; display: inline-grid; place-items: center
 .node.selected .shape { stroke: var(--accent); stroke-width: 3px; }
 .node.goal-hl .shape { stroke: var(--accent); stroke-width: 3px; stroke-dasharray: 4 3; }
 .tree-svg.has-region .node:not(.in-call) > *, .tree-svg.has-region .link:not(.in-call) { opacity: 0.35; transition: opacity 0.2s; }
+.fold-toggle { cursor: pointer; opacity: 0; transition: opacity 0.15s; }
+.node.pointed .fold-toggle, .node.selected .fold-toggle { opacity: 1; }
+.fold-toggle circle { fill: var(--panel); stroke: var(--border); }
+.fold-toggle text { font-size: 10px; fill: var(--muted); pointer-events: none; }
+.fold-badge { cursor: pointer; }
+.fold-badge rect { fill: var(--panel-2); stroke: var(--border); }
+.fold-badge:hover rect { stroke: var(--accent); }
+.fold-badge text { font: 12px var(--mono); fill: var(--muted); pointer-events: none; }
 .inspector-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .inspector-actions button { height: 28px; padding: 0 10px; font-size: 13px; }
 

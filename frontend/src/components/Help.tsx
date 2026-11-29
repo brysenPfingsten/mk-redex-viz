@@ -26,6 +26,9 @@ const SHORTCUTS: [string, string][] = [
   ['⇧←', 'Back to the start of the enclosing call'],
   ['Home / End', 'First / last computed step'],
   ['F', 'Fit tree to view'],
+  ['C', 'Collapse / expand the selected node'],
+  ['⇧C', 'Collapse everything off the path to the selected node'],
+  ['X', 'Expand everything (and leave focus mode)'],
   ['I', 'Toggle inspector'],
   ['Drag / wheel', 'Pan / zoom the tree'],
 ];

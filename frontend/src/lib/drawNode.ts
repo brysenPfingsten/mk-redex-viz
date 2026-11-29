@@ -13,7 +13,8 @@ const DIAMOND = 25;
 let ctx: CanvasRenderingContext2D | null = null;
 const widthCache = new Map<string, number>();
 
-function textWidth(text: string): number {
+/** Rendered width of `text` in the node label font. */
+export function textWidth(text: string): number {
   let w = widthCache.get(text);
   if (w === undefined) {
     ctx ??= document.createElement('canvas').getContext('2d');

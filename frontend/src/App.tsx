@@ -8,6 +8,7 @@ import { DELAYS, Timeline } from './components/Timeline';
 import { TreeView, type TreeViewHandle } from './components/TreeView';
 import { useProgramCheck } from './hooks/useProgramCheck';
 import { callStart, useRun } from './hooks/useRun';
+import { autoCollapse, FOCUS_HISTORY, focusOn } from './lib/collapse';
 import { examples } from './lib/examples';
 import { load, save } from './lib/storage';
 import { answerStates, callOf, expandedNode, findNode, nodeId, sourceId, stepOverTarget } from './lib/tree';
@@ -40,12 +41,22 @@ function isTyping(e: KeyboardEvent) {
   return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || !!el.closest('.monaco-editor'));
 }
 
+/** Collapse choices made by hand during one run. */
+interface Folds {
+  runId: number;
+  collapsed: Set<number>;
+  /** Nodes opened by hand, which focus mode leaves open. */
+  expanded: Set<number>;
+}
+
 export default function App() {
   const [dark, setDark] = usePersisted('dark', false);
   const [code, setCode] = usePersisted('code', examples[0].code);
   const [modelId, setModelId] = usePersisted('model', 'microKanren');
   const [delay, setDelay] = usePersisted<number>('delay', 500);
   const [follow, setFollow] = usePersisted('follow', true);
+  const [focusMode, setFocusMode] = usePersisted('focus', false);
+  const [folds, setFolds] = useState<Folds>({ runId: -1, collapsed: new Set(), expanded: new Set() });
   const [inspectorOpen, setInspectorOpen] = usePersisted('inspector', true);
   const [models, setModels] = useState<Model[]>(FALLBACK_MODELS);
   const [playing, setPlaying] = useState(false);
@@ -107,6 +118,62 @@ export default function App() {
     run.reset();
   };
 
+  const runFolds = running && folds.runId === running.runId ? folds : null;
+  const focusWindow = useMemo(
+    () => (running ? running.steps.slice(Math.max(0, running.cursor - FOCUS_HISTORY + 1), running.cursor + 1) : []),
+    [running],
+  );
+  const collapsed = useMemo(() => {
+    const out = new Set(runFolds?.collapsed ?? []);
+    if (focusMode) {
+      const keep = new Set((selectedPath ?? []).map(nodeId));
+      autoCollapse(focusWindow, keep, runFolds?.expanded ?? new Set()).forEach((id) => out.add(id));
+    }
+    return out;
+  }, [runFolds, focusMode, focusWindow, selectedPath]);
+
+  const updateFolds = useCallback(
+    (f: (c: Set<number>, e: Set<number>) => void) => {
+      if (!running) return;
+      setFolds((prev) => {
+        const same = prev.runId === running.runId;
+        const c = new Set(same ? prev.collapsed : []);
+        const e = new Set(same ? prev.expanded : []);
+        f(c, e);
+        return { runId: running.runId, collapsed: c, expanded: e };
+      });
+    },
+    [running],
+  );
+  const toggleFold = useCallback(
+    (node: TreeNode) => {
+      const id = nodeId(node);
+      const open = collapsed.has(id);
+      updateFolds((c, e) => {
+        if (open) {
+          c.delete(id);
+          e.add(id);
+        } else {
+          c.add(id);
+          e.delete(id);
+        }
+      });
+    },
+    [collapsed, updateFolds],
+  );
+  const focusSelection = useCallback(() => {
+    if (!step || !selectedNode) return;
+    const { collapse, open } = focusOn(step.tree, nodeId(selectedNode));
+    updateFolds((c, e) => {
+      collapse.forEach((id) => (c.add(id), e.delete(id)));
+      open.forEach((id) => (c.delete(id), e.add(id)));
+    });
+  }, [step, selectedNode, updateFolds]);
+  const expandAll = useCallback(() => {
+    setFocusMode(false);
+    updateFolds((c) => c.clear());
+  }, [setFocusMode, updateFolds]);
+
   const overTarget = running && selectedNode ? stepOverTarget(selectedNode) : null;
   const enclosingCall = selectedNode ? callOf(selectedNode) : undefined;
   const backStart = running && enclosingCall !== undefined ? callStart(running.steps, enclosingCall) : null;
@@ -159,6 +226,9 @@ export default function App() {
         ']': run.nextAnswer,
         '[': run.prevAnswer,
         f: () => treeRef.current?.fit(),
+        c: () => selectedNode && toggleFold(selectedNode),
+        C: focusSelection,
+        x: expandAll,
         i: () => setInspectorOpen((o) => !o),
       };
       const action = actions[e.key];
@@ -170,7 +240,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [running, run, setInspectorOpen, stepOver, backToCall]);
+  }, [running, run, setInspectorOpen, stepOver, backToCall, selectedNode, toggleFold, focusSelection, expandAll]);
 
   const answers = step ? answerStates(step.tree) : [];
   const animMs = playing ? Math.min(320, 0.8 * delay) : 320;
@@ -186,6 +256,8 @@ export default function App() {
       selectedId={selectedNode ? nodeId(selectedNode) : null}
       goalHighlight={goalHighlight}
       regionCall={enclosingCall}
+      collapsed={collapsed}
+      onToggle={toggleFold}
       onSelect={select}
       animMs={animMs}
       follow={follow}
@@ -245,6 +317,10 @@ export default function App() {
             <label className="check" title="Pan to the part of the tree that changed">
               <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
               Follow
+            </label>
+            <label className="check" title="Collapse branches the search is not working on (C: fold selected, Shift+C: focus selected, X: expand all)">
+              <input type="checkbox" checked={focusMode} onChange={(e) => setFocusMode(e.target.checked)} />
+              Focus
             </label>
             <button className={inspectorOpen ? 'on' : ''} onClick={() => setInspectorOpen((o) => !o)} title="Toggle state inspector (I)">
               Inspector

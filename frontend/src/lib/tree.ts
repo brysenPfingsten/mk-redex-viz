@@ -226,6 +226,7 @@ export function applyPatches(
 const owners = new WeakMap<TreeNode, number>();
 const callParents = new Map<number, number | undefined>();
 const callNodes = new Map<number, number>();
+const callGoals = new Map<number, TreeNode>();
 let nextCall = 1;
 
 /** A relation call about to run: an unexpanded call with a state, or its delay. */
@@ -253,6 +254,7 @@ function assignOwners(rewrites: Rewrite[], sources: Map<TreeNode, TreeNode>): nu
       call = nextCall++;
       callParents.set(call, outer);
       callNodes.set(call, nodeId(r.old));
+      callGoals.set(call, r.old.type === 'Proceed' ? r.old.goal : r.old);
       expanded.push(call);
     }
     const visit = (n: TreeNode) => {
@@ -286,6 +288,11 @@ export function callOf(node: TreeNode): number | undefined {
 /** The id (see `nodeId`) of the call node that `call` expanded. */
 export function expandedNode(call: number): number | undefined {
   return callNodes.get(call);
+}
+
+/** The relation call goal that `call` expanded. */
+export function callGoal(call: number): TreeNode | undefined {
+  return callGoals.get(call);
 }
 
 /** Whether `node` came from `call`, directly or through calls nested in it. */

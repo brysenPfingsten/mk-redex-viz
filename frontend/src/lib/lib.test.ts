@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Term, TreeNode } from '../types';
+import { autoCollapse, FOCUS_STEPS, focusOn, hiddenStats } from './collapse';
 import { offsetToPosition } from './source';
 import { parseTaggedText } from './tagged';
 import { termText, truncateTokens, termTokens, walkStar } from './terms';
@@ -270,5 +271,62 @@ describe('relation call ownership', () => {
     expect(callSettled(delayed.tree, key, true)).toBe(false);
     const finished = applyPatches(delayed.tree, [{ path: [], node: { type: 'Answer', state: st('t') } }]);
     expect(callSettled(finished.tree, key, true)).toBe(true);
+  });
+});
+
+describe('collapsing', () => {
+  const st = (id: string) => ({ id, sub: [], dis: [], trail: [], answer: { value: sym(id), diseqs: [] } });
+  const goal = (id: string, state?: string): TreeNode => ({
+    type: 'Unify', id, left: { k: 'lvar', v: 0 }, right: sym(id), ...(state ? { state: st(state) } : {}),
+  });
+  const conj = (...children: TreeNode[]): TreeNode => ({ type: 'Conjunction', id: 'c', children });
+  const build = () => {
+    const active = goal('u0', 's');
+    const deep = conj(goal('u3', 's'), goal('u4'));
+    const branch = conj(conj(deep, goal('u5')), goal('u6'));
+    const delayed: TreeNode = { type: 'Delay', children: [conj({ type: 'Proceed', goal: goal('u7'), state: st('t') }, goal('u8'))] };
+    const tree: TreeNode = { type: '<-+', id: 'd', children: [active, { type: '+->', id: 'd', children: [branch, delayed] }] };
+    return { tree, active, deep, branch, delayed };
+  };
+  const none = new Set<number>();
+  const idle = (tree: TreeNode) => Array.from({ length: FOCUS_STEPS }, () => ({ tree, changed: none }));
+
+  it('counts what a collapsed subtree hides', () => {
+    const { tree } = build();
+    expect(hiddenStats(tree)).toEqual({ nodes: 13, answers: 0, delays: 1 });
+  });
+
+  it('focus mode folds distant and parked branches but never the search path', () => {
+    const { tree, active, branch, delayed } = build();
+    const folded = autoCollapse(idle(tree), none, none);
+    expect([...folded].sort()).toEqual([nodeId(branch.children![0]), nodeId(delayed)].sort());
+    expect(folded.has(nodeId(tree))).toBe(false);
+    expect(folded.has(nodeId(active))).toBe(false);
+  });
+
+  it('keeps recently changed, selected and hand-opened branches open', () => {
+    const { tree, branch, deep, delayed } = build();
+    const mid = nodeId(branch.children![0]);
+    const inDeep = new Set([nodeId(deep.children![0])]);
+    expect(autoCollapse([...idle(tree).slice(1), { tree, changed: inDeep }], none, none).has(mid)).toBe(false);
+    expect(autoCollapse(idle(tree), inDeep, none).has(mid)).toBe(false);
+    expect(autoCollapse(idle(tree), none, new Set([mid])).has(mid)).toBe(false);
+    expect(autoCollapse(idle(tree), none, new Set([nodeId(delayed)])).has(nodeId(delayed))).toBe(false);
+  });
+
+  it('folds a branch only after it stays idle for FOCUS_STEPS steps', () => {
+    const { tree, delayed } = build();
+    const touched = new Set([nodeId(delayed.children![0])]);
+    const recentlyTouched = [{ tree, changed: touched }, ...idle(tree).slice(1)];
+    expect(autoCollapse(recentlyTouched, none, none).has(nodeId(delayed))).toBe(false);
+    expect(autoCollapse([{ tree, changed: touched }, ...idle(tree)], none, none).has(nodeId(delayed))).toBe(true);
+  });
+
+  it('focusing a node folds everything off its path', () => {
+    const { tree, branch, delayed } = build();
+    const target = branch.children![0];
+    const { collapse, open } = focusOn(tree, nodeId(target));
+    expect(collapse.sort()).toEqual([nodeId(delayed), nodeId(target.children![0])].sort());
+    expect(open).toEqual([nodeId(tree), nodeId(tree.children![1]), nodeId(branch), nodeId(target)]);
   });
 });
