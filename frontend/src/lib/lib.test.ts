@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Term, TreeNode } from '../types';
 import { parseTaggedText } from './tagged';
 import { termText, truncateTokens, termTokens, walkStar } from './terms';
-import { activePath, answerStates, applyPatches, learnNames, nodeId, originOf } from './tree';
+import { activePath, answerStates, applyPatches, learnNames, nodeId, originOf, sourceId } from './tree';
 
 const names = new Map<number, string>([[0, 'q'], [3, 'a₃']]);
 const sym = (v: string): Term => ({ k: 'sym', v });
@@ -190,5 +190,14 @@ describe('node identity across rewrites', () => {
     const next: TreeNode = { type: 'Conjunction', children: [unify('u9', 6), unify('u7', 7)] };
     rewrite(old, next);
     expect(nodeId(next.children![0])).toBe(nodeId(deep));
+  });
+});
+
+describe('sourceId', () => {
+  it('looks through Proceed to the relation call', () => {
+    const call: TreeNode = { type: 'Rel-Call', id: 'r4', rel: 'appendo', args: [] };
+    expect(sourceId({ type: 'Proceed', goal: call })).toBe('r4');
+    expect(sourceId(call)).toBe('r4');
+    expect(sourceId({ type: 'Empty' })).toBe(null);
   });
 });

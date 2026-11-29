@@ -11,6 +11,12 @@ export function nodeId(node: TreeNode): number {
   return id;
 }
 
+/** The id of the source-program goal a node stands for, looking through `Proceed`. */
+export function sourceId(node: TreeNode): string | null {
+  if (node.type === 'Proceed') return sourceId(node.goal);
+  return 'id' in node ? node.id : null;
+}
+
 const origins = new WeakMap<TreeNode, number>();
 
 /** For a node that copies an existing one, the id of the node it was copied from. */

@@ -9,7 +9,7 @@ import { TreeView, type TreeViewHandle } from './components/TreeView';
 import { useRun } from './hooks/useRun';
 import { examples } from './lib/examples';
 import { load, save } from './lib/storage';
-import { answerStates, nodeId } from './lib/tree';
+import { answerStates, nodeId, sourceId } from './lib/tree';
 import type { Model, TreeNode } from './types';
 
 const FALLBACK_MODELS: Model[] = [
@@ -90,7 +90,7 @@ export default function App() {
   const select = useCallback((node: TreeNode | null) => {
     setSelectedId(node ? nodeId(node) : null);
     selectedStateId.current = node?.state?.id ?? null;
-    setGoalHighlight(node && 'id' in node ? node.id : null);
+    setGoalHighlight(node && sourceId(node));
   }, []);
 
   const startRun = async () => {

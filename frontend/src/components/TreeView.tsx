@@ -1,7 +1,7 @@
 import * as d3 from 'd3';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { drawNode, drawPulse, nodeSize } from '../lib/drawNode';
-import { activePath, nodeId, originOf } from '../lib/tree';
+import { activePath, nodeId, originOf, sourceId } from '../lib/tree';
 import type { TreeNode, VarNames } from '../types';
 import { NodeTitle } from './NodeTitle';
 import { TermView } from './TermView';
@@ -223,7 +223,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
     d3.select(viewportRef.current)
       .selectAll<SVGGElement, PNode>('g.node')
       .classed('selected', (d) => nodeId(d.data) === selectedId)
-      .classed('goal-hl', (d) => goalHighlight !== null && 'id' in d.data && d.data.id === goalHighlight);
+      .classed('goal-hl', (d) => goalHighlight !== null && sourceId(d.data) === goalHighlight);
   }, [tree, selectedId, goalHighlight]);
 
   return (
