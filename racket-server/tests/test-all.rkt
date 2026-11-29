@@ -21,7 +21,6 @@
   RED
   REGRESSIONS)
 
-;; `raco test tests/test-all.rkt` (or `racket tests/test-all.rkt`) runs everything
 (module+ test
   (unless (zero? (run-tests ALL))
     (exit 1)))

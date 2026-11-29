@@ -1,8 +1,5 @@
 #lang racket
-(require redex
-         redex/reduction-semantics
-         rackunit
-         redex/pict)
+(require redex/reduction-semantics)
 (check-redundancy #t)
 
 (provide dfs step-once)

@@ -1,7 +1,5 @@
 #lang racket
-(require redex)
 (require redex/reduction-semantics)
-(require rackunit)
 (check-redundancy #t)
 
 (provide closed-goal? closed-tree? closed-term?

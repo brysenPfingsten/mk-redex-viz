@@ -1,5 +1,5 @@
 #lang racket
-(require redex)
+(require redex/reduction-semantics)
 (require "../src/metafunctions.rkt"
          "../src/definitions.rkt")
 (require rackunit rackunit/text-ui)

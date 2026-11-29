@@ -1,19 +1,16 @@
-FROM racket/racket:latest
+FROM racket/racket:9.3
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y xvfb
-
-RUN raco pkg install --auto web-server
-RUN raco pkg install --auto redex
-RUN raco pkg install --auto hosted-minikanren
+RUN raco pkg install --auto --batch --skip-installed \
+      redex-lib web-server-lib hosted-minikanren
 
 COPY src/ .
 
+RUN raco make -v app.rkt
+
 ENV PLTSTDERR=error
-ENV DISPLAY=:99
 
 EXPOSE 5000
 
-CMD xvfb-run -a racket app.rkt
-# CMD racket app.rkt
+CMD ["racket", "app.rkt"]

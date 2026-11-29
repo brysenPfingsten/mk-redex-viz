@@ -1,6 +1,5 @@
 #lang racket
-(require redex/reduction-semantics
-         redex/pict)
+(require redex/reduction-semantics)
 
 (check-redundancy #t)
 
@@ -146,9 +145,8 @@
   [(fresh-sub c x_1 x_2 ...)
    ,(cons (term (x_1 c)) (term (fresh-sub ,(add1 (term c)) x_2 ...)))])
 
-;; occurs? : does logic variable `natural` appear in `t` under `sub`?
-;; Every subterm is walked before it is inspected, so variables bound in the
-;; substitution are followed (e.g. 0 occurs in 1 when 1 ↦ (0 : empty)).
+;; occurs? : natural t sub -> boolean
+;; Purpose: Does the logic variable occur in t, following bindings in sub?
 (define-metafunction L
   occurs? : natural t sub -> boolean
   [(occurs? natural t sub) (occurs?/walked natural (walk t sub) sub)])

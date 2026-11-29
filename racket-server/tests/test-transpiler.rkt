@@ -1,7 +1,7 @@
 #lang racket
 (require rackunit
          rackunit/text-ui
-         redex 
+         redex/reduction-semantics
          "../src/definitions.rkt"
          "../src/transpiler.rkt")
 

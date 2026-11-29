@@ -1,5 +1,5 @@
 #lang racket
-(require redex)
+(require redex/reduction-semantics)
 
 (provide parse-prog)
 
@@ -294,7 +294,6 @@
      (define-values (clause-strs remaining-guids)
        (map/fold
         (λ (clause g)
-          ;; Lay the clause out at s+3 so continuation lines align after "["
           (define-values (clause-str new-g) (add-guids clause (+ s 3) g))
           (values (format "~a[~a]"
                           (indent (+ s 2))
@@ -319,7 +318,6 @@
      (define rest (cdr guids))
      (define-values (tg1 rest1) (add-guids g1 s rest))
      (define-values (tg2 rest2) (add-guids g2 s rest1))
-     ;; tg1 is already indented; put the opening tag after its indentation
      (match-define (list _ indent body) (regexp-match #px"^(\\s*)(.*)$" tg1))
      (values (format "~a[[~a]]~a\n~a[[/~a]]"
                      indent
@@ -438,7 +436,8 @@
 (define (parse-clause goals)
   (conj-goals (map parse-goal goals)))
 
-;; An empty body (e.g. `(fresh (x))`) is treated as `succeed`.
+;; conj-goals: (listof goal) -> goal
+;; Purpose: Conjoins the goals; an empty body is `succeed`.
 (define (conj-goals goals)
   (if (null? goals)
       (succeed)

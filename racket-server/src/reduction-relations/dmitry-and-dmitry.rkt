@@ -85,8 +85,6 @@ and then CPS and Defunc it.
                            "Fresh"]
 
 
-                      ;; `succeed` is punned with an answer, so a bare (⊤ σ) in an active
-                      ;; position behaves like the finished (∂ (⊤ σ) σ)
                       [==> ((⊤ σ) <-+ s)
                            (∂ s σ)
                            "DisjSucceedLeft"]

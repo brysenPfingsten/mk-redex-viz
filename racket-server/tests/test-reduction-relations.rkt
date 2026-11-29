@@ -1,5 +1,5 @@
 #lang racket
-(require redex redex/gui)
+
 (require redex/reduction-semantics)
 (require rackunit rackunit/text-ui)
 (check-redundancy #t)

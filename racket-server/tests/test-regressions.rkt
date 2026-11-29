@@ -1,5 +1,4 @@
 #lang racket
-;; Regression tests for bugs found during the 2026 cleanup.
 (require rackunit
          redex/reduction-semantics
          "../src/definitions.rkt"
@@ -18,7 +17,7 @@
       ['() p]
       [(cons (list _ p^) _) (if (zero? n) (error 'run-to-end "out of fuel") (loop p^ (sub1 n)))])))
 
-(define (answers prog) ; count answers in the final answer stream
+(define (answers prog)
   (let loop ([e (car prog)])
     (match e
       [`((⊤ ,_) + ,rest) (add1 (loop rest))]
