@@ -11,50 +11,179 @@ export function nodeId(node: TreeNode): number {
   return id;
 }
 
-function nodeKey(node: TreeNode): string {
-  const goalId = 'id' in node ? node.id : '';
-  return `${node.type}|${goalId}|${node.state?.id ?? ''}`;
+const origins = new WeakMap<TreeNode, number>();
+
+/** For a node that copies an existing one, the id of the node it was copied from. */
+export function originOf(node: TreeNode): number | undefined {
+  return origins.get(node);
 }
 
-function descendants(node: TreeNode, out: TreeNode[] = []): TreeNode[] {
-  for (const c of node.children ?? []) {
-    out.push(c);
-    descendants(c, out);
+function canonical(v: unknown, drop: ReadonlySet<string>): string {
+  if (Array.isArray(v)) return `[${v.map((x) => canonical(x, drop)).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const keys = Object.keys(v).filter((k) => !drop.has(k)).sort();
+    return `{${keys.map((k) => `${k}:${canonical((v as Record<string, unknown>)[k], EMPTY)}`).join(',')}}`;
+  }
+  return JSON.stringify(v);
+}
+
+function hash(str: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+}
+
+const EMPTY = new Set<string>();
+const NO_CHILDREN = new Set(['children']);
+const GOAL_ONLY = new Set(['children', 'state', 'binds', 'partial', 'hasAnswer']);
+const sigs = new WeakMap<TreeNode, string>();
+const goalSigs = new WeakMap<TreeNode, string>();
+
+/** Hash of a node's whole subtree. */
+function sig(n: TreeNode): string {
+  let s = sigs.get(n);
+  if (s === undefined) {
+    s = hash(canonical(n, NO_CHILDREN) + '|' + (n.children ?? []).map(sig).join(','));
+    sigs.set(n, s);
+  }
+  return s;
+}
+
+/** Hash of a node's goal, ignoring the state it is paired with. */
+function goalSig(n: TreeNode): string {
+  if (n.type === 'Proceed') return goalSig(n.goal);
+  let s = goalSigs.get(n);
+  if (s === undefined) {
+    s = hash(canonical(n, GOAL_ONLY) + '|' + (n.children ?? []).map(sig).join(','));
+    goalSigs.set(n, s);
+  }
+  return s;
+}
+
+const FAMILY: Partial<Record<TreeNode['type'], string>> = {
+  '<-+': 'disj', '+->': 'disj', Conjunction: 'conj', Delay: 'delay', Answer: 'answer', Succeed: 'answer',
+};
+
+interface Entry {
+  node: TreeNode;
+  path: number[];
+}
+
+function entries(root: TreeNode, base: number[] = []): Entry[] {
+  const out: Entry[] = [{ node: root, path: base }];
+  for (let i = 0; i < out.length; i++) {
+    out[i].node.children?.forEach((c, j) => out.push({ node: c, path: [...out[i].path, j] }));
   }
   return out;
 }
 
+function distance(a: number[], b: number[]): number {
+  let common = 0;
+  while (common < a.length && common < b.length && a[common] === b[common]) common++;
+  return a.length + b.length - 2 * common;
+}
+
+function closest(cands: Entry[] | undefined, path: number[], ok: (e: Entry) => boolean = () => true): Entry | null {
+  let best: Entry | null = null;
+  for (const c of cands ?? []) {
+    if (ok(c) && (!best || distance(c.path, path) < distance(best.path, path))) best = c;
+  }
+  return best;
+}
+
+function pairwise(a: TreeNode, b: TreeNode, f: (a: TreeNode, b: TreeNode) => void) {
+  f(a, b);
+  b.children?.forEach((c, i) => a.children?.[i] && pairwise(a.children[i], c, f));
+}
+
+function group(es: Entry[], key: (n: TreeNode) => string | undefined): Map<string, Entry[]> {
+  const m = new Map<string, Entry[]>();
+  for (const e of es) {
+    const k = key(e.node);
+    if (k !== undefined) m.set(k, [...(m.get(k) ?? []), e]);
+  }
+  return m;
+}
+
+interface Rewrite {
+  path: number[];
+  old: TreeNode;
+  replacement: TreeNode;
+}
+
 /**
- * Give the nodes of `replacement` the identities of matching nodes in the
- * subtree it replaces, so goals that merely moved keep their identity.
- * Returns the ids that are genuinely new.
+ * Work out which nodes of the replacements are nodes of the subtrees they
+ * replace that moved (possibly between patches) or changed, and give them the
+ * old identities:
+ *   1. identical subtrees (a second copy animates out from the original),
+ *   2. the same goal now paired with a different state,
+ *   3. the same source goal with new contents (e.g. after substituting
+ *      fresh variables), nearest first so recursive unfoldings stay apart,
+ *   4. rebuilt disjunction/conjunction/delay/answer nodes, by kind,
+ *   5. otherwise the replacement's root takes the old root's place.
+ * Everything not matched by (1) is recorded in `changed`.
  */
-function inheritIds(old: TreeNode, replacement: TreeNode, fresh: Set<number>) {
-  const pool = new Map<string, TreeNode[]>();
-  for (const d of descendants(old)) {
-    const k = nodeKey(d);
-    pool.set(k, [...(pool.get(k) ?? []), d]);
+function matchIds(rewrites: Rewrite[], changed: Set<number>) {
+  const olds = rewrites.flatMap((r) => entries(r.old, r.path));
+  const roots = new Map(rewrites.map((r) => [r.replacement, r]));
+  const bySig = group(olds, sig);
+  const byGoal = group(olds, goalSig);
+  const bySource = group(olds, (n) => ('id' in n ? `${n.type}|${n.id}` : undefined));
+  const byFamily = group(olds, (n) => FAMILY[n.type]);
+  const claimed = new Set<TreeNode>();
+  const done = new Set<TreeNode>();
+  const free = (e: Entry) => !claimed.has(e.node);
+  const take = (from: TreeNode, to: TreeNode) => {
+    ids.set(to, nodeId(from));
+    claimed.add(from);
+    done.add(to);
+  };
+
+  const news = rewrites.flatMap((r) => entries(r.replacement, r.path));
+  for (const { node, path } of news) {
+    if (done.has(node)) continue;
+    const same = closest(bySig.get(sig(node)), path, free);
+    if (same) pairwise(same.node, node, take);
   }
 
-  const self = old.type === replacement.type ? old : pool.get(nodeKey(replacement))?.shift();
-  if (self) ids.set(replacement, nodeId(self));
-  fresh.add(nodeId(replacement));
-
-  for (const d of descendants(replacement)) {
-    const match = pool.get(nodeKey(d))?.shift();
-    if (match) ids.set(d, nodeId(match));
-    else fresh.add(nodeId(d));
+  for (const { node, path } of news) {
+    if (done.has(node)) continue;
+    const copied = closest(bySig.get(sig(node)), path);
+    if (copied) {
+      pairwise(copied.node, node, (a, b) => {
+        origins.set(b, nodeId(a));
+        done.add(b);
+        changed.add(nodeId(b));
+      });
+      continue;
+    }
+    const fam = FAMILY[node.type];
+    const match =
+      closest(byGoal.get(goalSig(node)), path, free) ??
+      ('id' in node ? closest(bySource.get(`${node.type}|${node.id}`), path, free) : null) ??
+      (fam ? closest(byFamily.get(fam), path, free) : null) ??
+      ((r) => (r && !claimed.has(r.old) ? { node: r.old, path: r.path } : null))(roots.get(node));
+    if (match) take(match.node, node);
+    changed.add(nodeId(node));
   }
 }
 
-function setAt(node: TreeNode, path: number[], replacement: TreeNode, fresh: Set<number>): TreeNode {
-  if (path.length === 0) {
-    inheritIds(node, replacement, fresh);
-    return replacement;
-  }
+function nodeAt(node: TreeNode, path: number[]): TreeNode {
+  return path.reduce((n, i) => n.children![i], node);
+}
+
+function setAt(node: TreeNode, path: number[], replacement: TreeNode): TreeNode {
+  if (path.length === 0) return replacement;
   const [i, ...rest] = path;
   const children = (node.children ?? []).slice();
-  children[i] = setAt(children[i], rest, replacement, fresh);
+  children[i] = setAt(children[i], rest, replacement);
   const copy = { ...node, children } as TreeNode;
   ids.set(copy, nodeId(node));
   return copy;
@@ -63,9 +192,8 @@ function setAt(node: TreeNode, path: number[], replacement: TreeNode, fresh: Set
 /** Apply a step's patches, sharing every untouched subtree with `tree`. */
 export function applyPatches(tree: TreeNode, patches: Patch[]): { tree: TreeNode; changed: Set<number> } {
   const changed = new Set<number>();
-  let out = tree;
-  for (const p of patches) out = setAt(out, p.path, p.node, changed);
-  return { tree: out, changed };
+  matchIds(patches.map((p) => ({ path: p.path, old: nodeAt(tree, p.path), replacement: p.node })), changed);
+  return { tree: patches.reduce((t, p) => setAt(t, p.path, p.node), tree), changed };
 }
 
 /** The states of the answers found so far, in order. */

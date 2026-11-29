@@ -1,7 +1,7 @@
 import * as d3 from 'd3';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { drawNode, drawPulse, nodeSize } from '../lib/drawNode';
-import { activePath, nodeId } from '../lib/tree';
+import { activePath, nodeId, originOf } from '../lib/tree';
 import type { TreeNode, VarNames } from '../types';
 import { NodeTitle } from './NodeTitle';
 import { TermView } from './TermView';
@@ -100,6 +100,9 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
     const next = new Map<number, Point>();
     for (const d of nodes) next.set(nodeId(d.data), { x: d.x, y: d.y });
     const origin = (d: PNode): Point => {
+      const copiedFrom = originOf(d.data);
+      const from = copiedFrom !== undefined ? old.get(copiedFrom) : undefined;
+      if (from) return from;
       for (let p: PNode | null = d; p; p = p.parent) {
         const at = old.get(nodeId(p.data));
         if (at) return at;

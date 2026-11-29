@@ -10,26 +10,19 @@
          query-var-names)
 
 ;; make-encoder : natural -> (e -> jsexpr)
-;; Purpose: Encodes search trees as JSON for n query variables. Results are
-;;          memoized on subterm identity, so re-encoding a tree that shares
-;;          structure with an already encoded one only visits the new parts.
+;; Purpose: Encodes search trees as JSON for n query variables.
 (define (make-encoder n)
-  (define trees (make-weak-hasheq))
-  (define states (make-weak-hasheq))
-
   (define (state->json σ)
-    (hash-ref! states σ
-               (λ ()
-                 (match-define (list 'state sub dis c trail o) σ)
-                 (hasheq 'id o
-                         'sub (for/list ([b sub])
-                                (list (term->jsexpr (car b)) (term->jsexpr (cadr b))))
-                         'dis (for/list ([d dis])
-                                (list (term->jsexpr (car d)) (term->jsexpr (cadr d))))
-                         'trail (for/list ([u trail])
-                                  (match-define (list l '=? r id) u)
-                                  (hasheq 'id id 'left (term->jsexpr l) 'right (term->jsexpr r)))
-                         'answer (reified->jsexpr (reify sub dis n))))))
+    (match-define (list 'state sub dis c trail o) σ)
+    (hasheq 'id o
+            'sub (for/list ([b sub])
+                   (list (term->jsexpr (car b)) (term->jsexpr (cadr b))))
+            'dis (for/list ([d dis])
+                   (list (term->jsexpr (car d)) (term->jsexpr (cadr d))))
+            'trail (for/list ([u trail])
+                     (match-define (list l '=? r id) u)
+                     (hasheq 'id id 'left (term->jsexpr l) 'right (term->jsexpr r)))
+            'answer (reified->jsexpr (reify sub dis n))))
 
   (define (with-state node σ)
     (define node^ (hash-set node 'state (state->json σ)))
@@ -40,9 +33,6 @@
       [(_ _) node^]))
 
   (define (encode e)
-    (hash-ref! trees e (λ () (encode* e))))
-
-  (define (encode* e)
     (match e
       ['() (hasheq 'type "Empty")]
       [(list (list '⊤ σ) '+ '()) (with-state (hasheq 'type "Answer") σ)]

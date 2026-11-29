@@ -58,9 +58,13 @@ the token for the new frontier. The client keeps the history, prefetches ahead
 of the cursor, and applies patches so unchanged subtrees are shared between
 steps (which is also what lets nodes animate between steps).
 
-Tree encodings are memoized on subterm identity, so after a reduction only the
-rewritten part of the tree is re-encoded. Each goal-state carries its reified
-"current answer", computed natively in `reification.rkt`.
+Patches come from diffing consecutive encoded trees, so they only cover the
+parts of the tree a rule rewrote. Redex builds a fresh term on every step, so
+the client works out which nodes merely moved (identical subtrees, the same goal
+with a new state, rebuilt disjunction/conjunction/delay nodes) and keeps their
+identity, which is what the animations follow (`frontend/src/lib/tree.ts`).
+Each goal-state carries its reified "current answer", computed natively in
+`reification.rkt`.
 
 | Endpoint | Body | Response |
 |---|---|---|
