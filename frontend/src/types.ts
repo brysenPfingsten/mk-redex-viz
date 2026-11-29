@@ -85,6 +85,8 @@ export interface Step {
   changed: Set<number>;
   /** Number of answers in the answer stream after this step. */
   answers: number;
+  /** Relation calls (see lib/tree.ts callOf) whose bodies this step expanded. */
+  expanded: number[];
 }
 
 /** Names for logic variables, learned from `fresh` nodes as they appear. */

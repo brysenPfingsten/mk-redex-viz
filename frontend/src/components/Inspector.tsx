@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { termText, termVars, varLabel, walkStar } from '../lib/terms';
 import type { Reified, State, Term, TreeNode, VarNames } from '../types';
@@ -14,6 +15,8 @@ interface Props {
   queryVars: string[];
   onSelectGoal: (goalId: string) => void;
   onSelectAnswer: (index: number) => void;
+  /** Controls shown beside the selected node's title. */
+  actions?: ReactNode;
 }
 
 const CHAR_PX = 7.8;
@@ -139,7 +142,7 @@ function Bindings({ state, names, queryVars, width }: { state: State; names: Var
 }
 
 /** Details of the selected node's state. */
-export function Inspector({ node, state, answers, names, queryVars, onSelectGoal, onSelectAnswer }: Props) {
+export function Inspector({ node, state, answers, names, queryVars, onSelectGoal, onSelectAnswer, actions }: Props) {
   const [tab, setTab] = useState<Tab>('answer');
   const bodyRef = useRef<HTMLDivElement>(null);
   const width = useCharWidth(bodyRef, 24);
@@ -158,6 +161,7 @@ export function Inspector({ node, state, answers, names, queryVars, onSelectGoal
         {node ? <NodeTitle node={node} names={names} /> : <span className="muted">Select a node to inspect its state</span>}
         {state && <span className="state-id" title="State id">{state.id}</span>}
       </header>
+      {actions && <div className="inspector-actions">{actions}</div>}
       <nav className="tabs" role="tablist">
         {tabs.map(([id, label, count]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>

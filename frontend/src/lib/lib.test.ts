@@ -3,7 +3,10 @@ import type { Term, TreeNode } from '../types';
 import { offsetToPosition } from './source';
 import { parseTaggedText } from './tagged';
 import { termText, truncateTokens, termTokens, walkStar } from './terms';
-import { activePath, answerStates, applyPatches, learnNames, nodeId, originOf, sourceId } from './tree';
+import {
+  activePath, answerStates, applyPatches, callNodeId, callOf, callSettled, expandedNode, isWithin, learnNames, nodeId, originOf,
+  sourceId,
+} from './tree';
 
 const names = new Map<number, string>([[0, 'q'], [3, 'a₃']]);
 const sym = (v: string): Term => ({ k: 'sym', v });
@@ -212,5 +215,60 @@ describe('offsetToPosition', () => {
     expect(offsetToPosition('(a)\n  (b)', 6)).toEqual({ line: 2, column: 3 });
     expect(offsetToPosition('(a)\r\n  (b)', 6)).toEqual({ line: 2, column: 3 });
     expect(offsetToPosition("'𝕏 (b)", 3)).toEqual({ line: 1, column: 5 });
+  });
+});
+
+describe('relation call ownership', () => {
+  const st = (id: string) => ({ id, sub: [], dis: [], trail: [], answer: { value: sym(id), diseqs: [] } });
+  const call = (id: string, state?: string): TreeNode => ({
+    type: 'Rel-Call', id, rel: 'f', args: [{ k: 'lvar', v: 0 }], ...(state ? { state: st(state) } : {}),
+  });
+  const unify = (id: string, state?: string): TreeNode => ({
+    type: 'Unify', id, left: { k: 'lvar', v: 0 }, right: sym(id), ...(state ? { state: st(state) } : {}),
+  });
+  const at = (tree: TreeNode, ...path: number[]) => path.reduce((n, i) => n.children![i], tree);
+
+  it('keeps the call node when it is delayed, and expands it into an owned body', () => {
+    const c = call('r1', 's');
+    const delayed = applyPatches(c, [{ path: [], node: { type: 'Delay', children: [{ type: 'Proceed', goal: call('r1'), state: st('s') }] } }]);
+    expect(delayed.expanded).toEqual([]);
+    const proceed = at(delayed.tree, 0);
+    expect(nodeId(proceed)).toBe(nodeId(c));
+    expect(callNodeId(delayed.tree)).toBe(nodeId(c));
+
+    const body: TreeNode = { type: 'Conjunction', id: 'c2', children: [unify('u3', 's'), unify('u4')] };
+    const expanded = applyPatches(delayed.tree, [{ path: [0], node: body }]);
+    expect(expanded.expanded).toHaveLength(1);
+    const key = expanded.expanded[0];
+    expect(expandedNode(key)).toBe(nodeId(c));
+    for (const n of [at(expanded.tree, 0), at(expanded.tree, 0, 0), at(expanded.tree, 0, 1)]) expect(callOf(n)).toBe(key);
+    expect(callOf(expanded.tree)).toBeUndefined();
+  });
+
+  it('does not count unwrapping the same call as an expansion', () => {
+    const c: TreeNode = { ...call('r1', 's'), partial: true };
+    expect(applyPatches(c, [{ path: [], node: call('r1', 's') }]).expanded).toEqual([]);
+  });
+
+  it('keeps ownership through later rewrites and nests inner calls', () => {
+    const outer = applyPatches(call('r1', 's'), [{ path: [], node: { type: 'Conjunction', id: 'c2', children: [call('r5', 's'), unify('u4')] } }]);
+    const key = outer.expanded[0];
+    const inner = applyPatches(outer.tree, [{ path: [0], node: { ...unify('u9', 's') } }]);
+    const innerKey = inner.expanded[0];
+    expect(innerKey).not.toBe(key);
+    expect(callOf(at(inner.tree, 0))).toBe(innerKey);
+    expect(isWithin(at(inner.tree, 0), key)).toBe(true);
+    expect(callOf(inner.tree)).toBe(key);
+  });
+
+  it('is settled at the first delay, or once nothing is left to do', () => {
+    const outer = applyPatches(call('r1', 's'), [{ path: [], node: { type: 'Conjunction', id: 'c2', children: [unify('u3', 's'), call('r5')] } }]);
+    const key = outer.expanded[0];
+    expect(callSettled(outer.tree, key, false)).toBe(false);
+    const delayed = applyPatches(outer.tree, [{ path: [], node: { type: 'Delay', children: [{ type: 'Proceed', goal: call('r5'), state: st('t') }] } }]);
+    expect(callSettled(delayed.tree, key, false)).toBe(true);
+    expect(callSettled(delayed.tree, key, true)).toBe(false);
+    const finished = applyPatches(delayed.tree, [{ path: [], node: { type: 'Answer', state: st('t') } }]);
+    expect(callSettled(finished.tree, key, true)).toBe(true);
   });
 });

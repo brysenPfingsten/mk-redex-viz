@@ -1,7 +1,7 @@
 import * as d3 from 'd3';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { drawNode, drawPulse, nodeSize } from '../lib/drawNode';
-import { activePath, nodeId, originOf, sourceId } from '../lib/tree';
+import { activePath, isWithin, nodeId, originOf, sourceId } from '../lib/tree';
 import type { TreeNode, VarNames } from '../types';
 import { NodeTitle } from './NodeTitle';
 import { TermView } from './TermView';
@@ -25,6 +25,8 @@ interface Props {
   queryVars: string[];
   selectedId: number | null;
   goalHighlight: string | null;
+  /** The relation call to set off from the rest of the tree, if any. */
+  regionCall: number | undefined;
   onSelect: (node: TreeNode | null) => void;
   animMs: number;
   follow: boolean;
@@ -34,7 +36,7 @@ interface Props {
 
 /** The search tree, drawn with d3 and animated between steps. */
 export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
-  { tree, changed, names, queryVars, selectedId, goalHighlight, onSelect, animMs, follow, fitKey },
+  { tree, changed, names, queryVars, selectedId, goalHighlight, regionCall, onSelect, animMs, follow, fitKey },
   ref,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
@@ -220,11 +222,18 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
   }, [tree, names, changed, animMs, follow, fitKey]);
 
   useEffect(() => {
-    d3.select(viewportRef.current)
+    const within = (n: TreeNode) => regionCall !== undefined && isWithin(n, regionCall);
+    const viewport = d3.select(viewportRef.current);
+    viewport
       .selectAll<SVGGElement, PNode>('g.node')
       .classed('selected', (d) => nodeId(d.data) === selectedId)
-      .classed('goal-hl', (d) => goalHighlight !== null && sourceId(d.data) === goalHighlight);
-  }, [tree, selectedId, goalHighlight]);
+      .classed('goal-hl', (d) => goalHighlight !== null && sourceId(d.data) === goalHighlight)
+      .classed('in-call', (d) => within(d.data));
+    viewport
+      .selectAll<SVGPathElement, d3.HierarchyPointLink<TreeNode>>('path.link')
+      .classed('in-call', (l) => within(l.target.data));
+    d3.select(svgRef.current).classed('has-region', regionCall !== undefined);
+  }, [tree, selectedId, goalHighlight, regionCall]);
 
   return (
     <div className="tree-view">

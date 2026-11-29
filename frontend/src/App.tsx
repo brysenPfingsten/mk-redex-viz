@@ -7,10 +7,10 @@ import { SplitPane } from './components/SplitPane';
 import { DELAYS, Timeline } from './components/Timeline';
 import { TreeView, type TreeViewHandle } from './components/TreeView';
 import { useProgramCheck } from './hooks/useProgramCheck';
-import { useRun } from './hooks/useRun';
+import { callStart, useRun } from './hooks/useRun';
 import { examples } from './lib/examples';
 import { load, save } from './lib/storage';
-import { answerStates, nodeId, sourceId } from './lib/tree';
+import { answerStates, callOf, expandedNode, findNode, nodeId, sourceId, stepOverTarget } from './lib/tree';
 import type { Model, TreeNode } from './types';
 
 const FALLBACK_MODELS: Model[] = [
@@ -107,6 +107,28 @@ export default function App() {
     run.reset();
   };
 
+  const overTarget = running && selectedNode ? stepOverTarget(selectedNode) : null;
+  const enclosingCall = selectedNode ? callOf(selectedNode) : undefined;
+  const backStart = running && enclosingCall !== undefined ? callStart(running.steps, enclosingCall) : null;
+
+  const stepOver = useCallback(
+    (toCompletion: boolean) => {
+      if (!overTarget) return;
+      setPlaying(false);
+      run.stepOver(overTarget, toCompletion);
+    },
+    [overTarget, run],
+  );
+
+  const backToCall = useCallback(() => {
+    if (!running || backStart === null || enclosingCall === undefined) return;
+    setPlaying(false);
+    const index = Math.max(0, backStart - 1);
+    run.goTo(index);
+    const callNode = findNode(running.steps[index].tree, expandedNode(enclosingCall)!);
+    if (callNode) select(callNode);
+  }, [running, backStart, enclosingCall, run, select]);
+
   const atEnd = !!running && running.done && running.cursor === running.steps.length - 1;
   useEffect(() => {
     if (!playing) return;
@@ -122,6 +144,12 @@ export default function App() {
     if (!running) return;
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.shiftKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        e.preventDefault();
+        if (e.key === 'ArrowRight') stepOver(false);
+        else backToCall();
+        return;
+      }
       const actions: Record<string, () => void> = {
         ArrowRight: run.next,
         ArrowLeft: run.prev,
@@ -142,7 +170,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [running, run, setInspectorOpen]);
+  }, [running, run, setInspectorOpen, stepOver, backToCall]);
 
   const answers = step ? answerStates(step.tree) : [];
   const animMs = playing ? Math.min(320, 0.8 * delay) : 320;
@@ -157,6 +185,7 @@ export default function App() {
       queryVars={running.queryVars}
       selectedId={selectedNode ? nodeId(selectedNode) : null}
       goalHighlight={goalHighlight}
+      regionCall={enclosingCall}
       onSelect={select}
       animMs={animMs}
       follow={follow}
@@ -263,6 +292,27 @@ export default function App() {
                     for (let k = 0; k < i && n; k++) n = n.children?.[0];
                     if (n) select(n);
                   }}
+                  actions={
+                    (overTarget || backStart !== null) && (
+                      <>
+                        {overTarget && (
+                          <button onClick={() => stepOver(false)} title="Run until this call finishes or pauses at a delay (Shift+→)">
+                            {overTarget.call === null ? '⤼ Step over call' : '⤼ Finish this call'}
+                          </button>
+                        )}
+                        {overTarget && (
+                          <button onClick={() => stepOver(true)} title="Run until this call has nothing left to do, delays included">
+                            ⇥ Run call to end
+                          </button>
+                        )}
+                        {backStart !== null && (
+                          <button onClick={backToCall} title="Go back to just before the enclosing call started (Shift+←)">
+                            ⤺ Back to call start
+                          </button>
+                        )}
+                      </>
+                    )
+                  }
                 />
               </SplitPane>
             ) : (

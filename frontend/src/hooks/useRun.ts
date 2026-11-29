@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import { api } from '../api';
-import { answerStates, applyPatches, learnNames, nodeId } from '../lib/tree';
+import { answerStates, applyPatches, callSettled, expandedNode, findNode, learnNames, nodeId, type CallTarget } from '../lib/tree';
 import type { InitResponse, Step, StepResponse, TreeNode, VarNames } from '../types';
 
 const LOOKAHEAD = 40;
@@ -10,7 +10,10 @@ const PREFETCH_LIMIT = 5000;
 /** How far "next answer" searches before giving up. */
 const SEEK_LIMIT = 3000;
 
-export type Seek = { kind: 'next' } | { kind: 'answer'; from: number; startLength: number };
+export type Seek =
+  | { kind: 'next' }
+  | { kind: 'answer'; from: number; startLength: number }
+  | ({ kind: 'call'; from: number; startLength: number; scanned: number; toCompletion: boolean } & CallTarget);
 
 export interface Running {
   phase: 'running';
@@ -47,6 +50,7 @@ type Action =
   | { type: 'prev' }
   | { type: 'nextAnswer' }
   | { type: 'prevAnswer' }
+  | { type: 'stepOver'; target: CallTarget; toCompletion: boolean }
   | { type: 'reset' }
   | { type: 'dismissError' };
 
@@ -66,11 +70,35 @@ function resolveSeek(s: Running): Running {
     if (s.cursor < s.steps.length - 1) return { ...moveTo(s, s.cursor + 1), seek: null };
     return s.done ? { ...s, seek: null } : s;
   }
+  if (seek.kind === 'call') return resolveCall(s, seek);
   const base = s.steps[seek.from].answers;
   const hit = s.steps.findIndex((st, i) => i > seek.from && st.answers > base);
   if (hit >= 0) return { ...moveTo(s, hit), seek: null };
   if (s.done || s.steps.length - seek.startLength > SEEK_LIMIT) return { ...s, seek: null };
   return s;
+}
+
+function resolveCall(s: Running, seek: Extract<Seek, { kind: 'call' }>): Running {
+  let target: CallTarget = seek.call === null ? { node: seek.node, call: null } : { node: null, call: seek.call };
+  for (let i = seek.scanned + 1; i < s.steps.length; i++) {
+    const st = s.steps[i];
+    if (target.call === null) {
+      const node = target.node;
+      const call = st.expanded.find((k) => expandedNode(k) === node);
+      if (call !== undefined) target = { node: null, call };
+      else if (!findNode(st.tree, node)) return { ...moveTo(s, i), seek: null };
+    }
+    if (target.call !== null && callSettled(st.tree, target.call, seek.toCompletion)) return { ...moveTo(s, i), seek: null };
+  }
+  const last = s.steps.length - 1;
+  if (s.done || s.steps.length - seek.startLength > SEEK_LIMIT) return { ...moveTo(s, last), seek: null };
+  return { ...s, seek: { ...seek, ...target, scanned: last } };
+}
+
+/** The step that expanded `call`, if it is in the history. */
+export function callStart(steps: Step[], call: number): number | null {
+  const i = steps.findIndex((st) => st.expanded.includes(call));
+  return i < 0 ? null : i;
 }
 
 function reducer(s: RunState, a: Action): RunState {
@@ -86,6 +114,7 @@ function reducer(s: RunState, a: Action): RunState {
         tree: init.tree,
         changed: new Set([nodeId(init.tree)]),
         answers: countAnswers(init.tree),
+        expanded: [],
       };
       return {
         phase: 'running', runId: s.runId, model: a.model, html: init.html, queryVars: init.queryVars,
@@ -111,9 +140,9 @@ function reducer(s: RunState, a: Action): RunState {
       let names = s.names;
       let prev = steps[steps.length - 1];
       for (const raw of a.res.steps) {
-        const { tree, changed } = applyPatches(prev.tree, raw.patches);
+        const { tree, changed, expanded } = applyPatches(prev.tree, raw.patches);
         for (const p of raw.patches) names = learnNames(p.node, names, s.queryVars);
-        prev = { index: steps.length, rule: raw.rule, tree, changed, answers: countAnswers(tree) };
+        prev = { index: steps.length, rule: raw.rule, tree, changed, answers: countAnswers(tree), expanded };
         steps.push(prev);
       }
       return resolveSeek({ ...s, steps, names, token: a.res.token, done: a.res.done, fetching: false });
@@ -129,6 +158,11 @@ function reducer(s: RunState, a: Action): RunState {
       return { ...moveTo(s, s.cursor - 1), seek: null };
     case 'nextAnswer':
       return resolveSeek({ ...s, seek: { kind: 'answer', from: s.cursor, startLength: s.steps.length } });
+    case 'stepOver':
+      return resolveSeek({
+        ...s,
+        seek: { kind: 'call', from: s.cursor, startLength: s.steps.length, scanned: s.cursor, toCompletion: a.toCompletion, ...a.target },
+      });
     case 'prevAnswer': {
       for (let i = s.cursor - 1; i > 0; i--) {
         if (s.steps[i].answers > s.steps[i - 1].answers) return { ...moveTo(s, i), seek: null };
@@ -182,6 +216,10 @@ export function useRun() {
     prev: useCallback(() => dispatch({ type: 'prev' }), []),
     nextAnswer: useCallback(() => dispatch({ type: 'nextAnswer' }), []),
     prevAnswer: useCallback(() => dispatch({ type: 'prevAnswer' }), []),
+    stepOver: useCallback(
+      (target: CallTarget, toCompletion: boolean) => dispatch({ type: 'stepOver', target, toCompletion }),
+      [],
+    ),
     dismissError: useCallback(() => dispatch({ type: 'dismissError' }), []),
   };
 }

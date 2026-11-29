@@ -133,10 +133,12 @@ interface Rewrite {
  *   3. the same source goal with new contents (e.g. after substituting
  *      fresh variables), nearest first so recursive unfoldings stay apart,
  *   4. rebuilt disjunction/conjunction/delay/answer nodes, by kind,
- *   5. otherwise the replacement's root takes the old root's place.
+ *   5. otherwise, once nothing else claims it, the replaced root's identity
+ *      goes to the replacement's root.
  * Everything not matched by (1) is recorded in `changed`.
  */
-function matchIds(rewrites: Rewrite[], changed: Set<number>) {
+function matchIds(rewrites: Rewrite[], changed: Set<number>): Map<TreeNode, TreeNode> {
+  const sources = new Map<TreeNode, TreeNode>();
   const olds = rewrites.flatMap((r) => entries(r.old, r.path));
   const roots = new Map(rewrites.map((r) => [r.replacement, r]));
   const bySig = group(olds, sig);
@@ -148,6 +150,7 @@ function matchIds(rewrites: Rewrite[], changed: Set<number>) {
   const free = (e: Entry) => !claimed.has(e.node);
   const take = (from: TreeNode, to: TreeNode) => {
     ids.set(to, nodeId(from));
+    sources.set(to, from);
     claimed.add(from);
     done.add(to);
   };
@@ -165,6 +168,7 @@ function matchIds(rewrites: Rewrite[], changed: Set<number>) {
     if (copied) {
       pairwise(copied.node, node, (a, b) => {
         origins.set(b, nodeId(a));
+        sources.set(b, a);
         done.add(b);
         changed.add(nodeId(b));
       });
@@ -174,11 +178,18 @@ function matchIds(rewrites: Rewrite[], changed: Set<number>) {
     const match =
       closest(byGoal.get(goalSig(node)), path, free) ??
       ('id' in node ? closest(bySource.get(`${node.type}|${node.id}`), path, free) : null) ??
-      (fam ? closest(byFamily.get(fam), path, free) : null) ??
-      ((r) => (r && !claimed.has(r.old) ? { node: r.old, path: r.path } : null))(roots.get(node));
+      (fam ? closest(byFamily.get(fam), path, free) : null);
     if (match) take(match.node, node);
+    else if (roots.has(node)) continue;
     changed.add(nodeId(node));
   }
+
+  for (const [node, r] of roots) {
+    if (done.has(node)) continue;
+    if (!claimed.has(r.old)) take(r.old, node);
+    changed.add(nodeId(node));
+  }
+  return sources;
 }
 
 function nodeAt(node: TreeNode, path: number[]): TreeNode {
@@ -192,14 +203,120 @@ function setAt(node: TreeNode, path: number[], replacement: TreeNode): TreeNode 
   children[i] = setAt(children[i], rest, replacement);
   const copy = { ...node, children } as TreeNode;
   ids.set(copy, nodeId(node));
+  const owner = owners.get(node);
+  if (owner !== undefined) owners.set(copy, owner);
   return copy;
 }
 
-/** Apply a step's patches, sharing every untouched subtree with `tree`. */
-export function applyPatches(tree: TreeNode, patches: Patch[]): { tree: TreeNode; changed: Set<number> } {
+/**
+ * Apply a step's patches, sharing every untouched subtree with `tree`.
+ * `expanded` lists the calls (see `callOf`) whose bodies this step expanded.
+ */
+export function applyPatches(
+  tree: TreeNode,
+  patches: Patch[],
+): { tree: TreeNode; changed: Set<number>; expanded: number[] } {
   const changed = new Set<number>();
-  matchIds(patches.map((p) => ({ path: p.path, old: nodeAt(tree, p.path), replacement: p.node })), changed);
-  return { tree: patches.reduce((t, p) => setAt(t, p.path, p.node), tree), changed };
+  const rewrites = patches.map((p) => ({ path: p.path, old: nodeAt(tree, p.path), replacement: p.node }));
+  const sources = matchIds(rewrites, changed);
+  const expanded = assignOwners(rewrites, sources);
+  return { tree: patches.reduce((t, p) => setAt(t, p.path, p.node), tree), changed, expanded };
+}
+
+const owners = new WeakMap<TreeNode, number>();
+const callParents = new Map<number, number | undefined>();
+const callNodes = new Map<number, number>();
+let nextCall = 1;
+
+/** A relation call about to run: an unexpanded call with a state, or its delay. */
+export function callNodeId(node: TreeNode): number | null {
+  if (node.type === 'Proceed' || (node.type === 'Rel-Call' && node.state)) return nodeId(node);
+  const inner = node.type === 'Delay' ? node.children?.[0] : undefined;
+  return inner?.type === 'Proceed' ? nodeId(inner) : null;
+}
+
+function isExpansion(old: TreeNode, replacement: TreeNode): boolean {
+  return (
+    (old.type === 'Proceed' || (old.type === 'Rel-Call' && !!old.state)) &&
+    replacement.type !== 'Delay' &&
+    replacement.type !== 'Proceed' &&
+    goalSig(replacement) !== goalSig(old)
+  );
+}
+
+function assignOwners(rewrites: Rewrite[], sources: Map<TreeNode, TreeNode>): number[] {
+  const expanded: number[] = [];
+  for (const r of rewrites) {
+    const outer = owners.get(r.old);
+    let call: number | undefined;
+    if (isExpansion(r.old, r.replacement)) {
+      call = nextCall++;
+      callParents.set(call, outer);
+      callNodes.set(call, nodeId(r.old));
+      expanded.push(call);
+    }
+    const visit = (n: TreeNode) => {
+      const src = sources.get(n);
+      const owner = call ?? (src ? owners.get(src) : outer);
+      if (owner === undefined) owners.delete(n);
+      else owners.set(n, owner);
+      n.children?.forEach(visit);
+    };
+    visit(r.replacement);
+  }
+  return expanded;
+}
+
+/** Where "step over" is headed: a call node not yet expanded, or an expanded call. */
+export type CallTarget = { node: number; call: null } | { node: null; call: number };
+
+/** Stepping over a call node runs that call; from any other node, it finishes the call it is in. */
+export function stepOverTarget(node: TreeNode): CallTarget | null {
+  const own = callNodeId(node);
+  if (own !== null) return { node: own, call: null };
+  const call = owners.get(node);
+  return call === undefined ? null : { node: null, call };
+}
+
+/** The innermost relation call whose expansion produced `node`, if any. */
+export function callOf(node: TreeNode): number | undefined {
+  return owners.get(node);
+}
+
+/** The id (see `nodeId`) of the call node that `call` expanded. */
+export function expandedNode(call: number): number | undefined {
+  return callNodes.get(call);
+}
+
+/** Whether `node` came from `call`, directly or through calls nested in it. */
+export function isWithin(node: TreeNode, call: number): boolean {
+  for (let k = owners.get(node); k !== undefined; k = callParents.get(k)) if (k === call) return true;
+  return false;
+}
+
+const SETTLED = new Set<TreeNode['type']>(['Answer', 'Succeed', 'Empty', 'Fail']);
+
+/**
+ * Whether `call` has nothing left to reduce: everything it produced is an
+ * answer, success or failure, or (unless `toCompletion`) waits behind a delay.
+ */
+export function callSettled(tree: TreeNode, call: number, toCompletion: boolean): boolean {
+  const busy = (n: TreeNode): boolean => {
+    if (n.type === 'Delay' && !toCompletion) return false;
+    if (n.type !== 'Delay' && !SETTLED.has(n.type) && isWithin(n, call)) return true;
+    return (n.children ?? []).some(busy);
+  };
+  return !busy(tree);
+}
+
+/** The node with id `id` in `tree`, if present. */
+export function findNode(tree: TreeNode, id: number): TreeNode | null {
+  if (nodeId(tree) === id) return tree;
+  for (const c of tree.children ?? []) {
+    const hit = findNode(c, id);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /** The states of the answers found so far, in order. */

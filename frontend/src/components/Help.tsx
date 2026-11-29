@@ -22,6 +22,8 @@ const SHORTCUTS: [string, string][] = [
   ['← / →', 'Step back / forward'],
   ['Space', 'Play / pause'],
   ['[ / ]', 'Previous / next answer'],
+  ['⇧→', 'Step over the selected relation call'],
+  ['⇧←', 'Back to the start of the enclosing call'],
   ['Home / End', 'First / last computed step'],
   ['F', 'Fit tree to view'],
   ['I', 'Toggle inspector'],

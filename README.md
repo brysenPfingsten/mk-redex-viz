@@ -66,6 +66,10 @@ parts of the tree a rule rewrote. Redex builds a fresh term on every step, so
 the client works out which nodes merely moved (identical subtrees, the same goal
 with a new state, rebuilt disjunction/conjunction/delay nodes) and keeps their
 identity, which is what the animations follow (`frontend/src/lib/tree.ts`).
+The same matching records which relation call each node came from: a call's
+expanded body belongs to that call, and nodes keep their owner as they move.
+That is what "step over" uses to run a call until it finishes or pauses at a
+delay, and what "back to call start" uses to find where it began.
 Each goal-state carries its reified "current answer", computed natively in
 `reification.rkt`.
 
