@@ -1,4 +1,7 @@
 # miniKanren Semantics and Tree Stepper
+
+![Stepping through appendo with the µKanren semantics](docs/appendo.gif)
+
 ## **Docker Setup**
 
 Follow the steps below to clone this repository, set up Docker, and run the application.
