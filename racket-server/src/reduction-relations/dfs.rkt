@@ -35,6 +35,10 @@
 (define red-tree
   (reduction-relation L
                       #:domain e
+                      [==> (⊥ σ)
+                           ()
+                           "Fail"]
+
                       [==> ((g_1 ∨ g_2 _) (state sub dis c trail o))
                            ((g_1 (state sub dis c trail o)) <-+ (g_2 (state sub dis c trail ,(symbol->string (gensym)))))
                            "Distribute State Over Disjunction"]

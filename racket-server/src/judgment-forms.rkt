@@ -100,6 +100,10 @@
    ------------------ "trivial success closed"
    (closed-goal? ⊤ _ (x ...) c)]
 
+  [
+   ------------------ "trivial failure closed"
+   (closed-goal? ⊥ _ (x ...) c)]
+
   [(where c_1 (bump c (x_1 ...)))
    (closed-goal? g ((r (x ...)) ...) (x_1 ... x_2 ...) c_1)
    ------------------- "fresh-closed"

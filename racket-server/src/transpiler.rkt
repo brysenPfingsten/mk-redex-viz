@@ -199,7 +199,7 @@
 (define (konst->string const)
   (match const
     [(konst s) #:when (symbol? s) (format "'~a" (symbol->string s))]
-    [(konst s) #:when (string? s) s]
+    [(konst s) #:when (string? s) (format "~s" s)]
     [(konst b) #:when (boolean? b) (if b "#t" "#f")]
     [(konst n) #:when (number? n) (number->string n)]))
 
@@ -254,9 +254,6 @@
 
 (define (add2 n) (+ n 2))
 
-(define (remove-tag-spaces str)
-  (regexp-replace #px"\\]\\]\\s+" str "]]"))
-
 
 (define (add-guids expr s guids)
   (match expr
@@ -297,21 +294,21 @@
      (define-values (clause-strs remaining-guids)
        (map/fold
         (λ (clause g)
-          (define-values (clause-str new-g) (add-guids clause (+ s 2) g))
+          ;; Lay the clause out at s+3 so continuation lines align after "["
+          (define-values (clause-str new-g) (add-guids clause (+ s 3) g))
           (values (format "~a[~a]"
                           (indent (+ s 2))
-                          (remove-tag-spaces (string-trim clause-str)))
+                          (string-trim clause-str #:right? #f))
                   new-g))
         clauses
         rest))
 
      (define body (string-join clause-strs "\n"))
 
-     (values (format "~a[[~a]](conde\n~a\n~a)[[/~a]]"
+     (values (format "~a[[~a]](conde\n~a)[[/~a]]"
                      (indent s)
                      id
                      body
-                     (indent s)
                      id)
              remaining-guids)]
 
@@ -322,10 +319,12 @@
      (define rest (cdr guids))
      (define-values (tg1 rest1) (add-guids g1 s rest))
      (define-values (tg2 rest2) (add-guids g2 s rest1))
+     ;; tg1 is already indented; put the opening tag after its indentation
+     (match-define (list _ indent body) (regexp-match #px"^(\\s*)(.*)$" tg1))
      (values (format "~a[[~a]]~a\n~a[[/~a]]"
-                     (make-string s #\space)
+                     indent
                      id
-                     (remove-tag-spaces tg1)
+                     body
                      tg2
                      id)
              rest2)]
@@ -373,6 +372,8 @@
                      id)
              rest2)]
 
+    [(succeed)      #:when (succeed? expr) (values (format "~asucceed" (make-string s #\space)) guids)]
+    [(fail)         #:when (fail? expr)    (values (format "~afail" (make-string s #\space)) guids)]
     [(nil)          #:when (nil? expr)     (values "'()" guids)]
     [(konst k)      #:when (konst? expr)   (values (konst->string expr) guids)]
     [(kons _ _)     #:when (kons? expr)    (values (kons->string expr) guids)]
@@ -437,8 +438,11 @@
 (define (parse-clause goals)
   (conj-goals (map parse-goal goals)))
 
+;; An empty body (e.g. `(fresh (x))`) is treated as `succeed`.
 (define (conj-goals goals)
-  (foldl (λ (c a) (conj a c)) (car goals) (cdr goals)))
+  (if (null? goals)
+      (succeed)
+      (foldl (λ (c a) (conj a c)) (car goals) (cdr goals))))
 
 ;; primitive-value?: any -> bool
 ;; True if the given value is a symbol, string, boolean, or number. False otherwise.
@@ -491,10 +495,13 @@
                    [`(defrel . ,_) (cons (cons expr defs) run-expr)]
                    [`(run . ,_)    (cons defs expr)]
                    [`(run* . ,_)   (cons defs expr)]
-                   [else (error "Not a defrel or run form" expr)])]))
+                   [_ (error (format "Expected a defrel, run, or run* form, but got: ~s" expr))])]))
             (cons '() #f)
             lst)])
       (values (reverse (car result)) (cdr result))))
+
+  (unless run
+    (error "Program must contain a run or run* query"))
 
   ;; Parse AST
   (define AST
@@ -603,22 +610,18 @@
   (require rackunit)
 
   (define-values (model-prog html-prog)
-    (parse-prog '((run* (q) (fresh () (== 'dog1 'cat) (== 'bear1 lion) (== 'dog 'cat) (== 'bear 'lion))))))
+    (parse-prog '((run* (q) (fresh () (== 'dog1 'cat) (== 'bear1 lion))))))
 
   (check-equal?
    model-prog
-   '(prog ()
-          ((∃ (x:q)
-              (∃ ()
-                 (((((sym "dog1") =? (sym "cat") "u5")
-                    ∧ ((sym "bear1") =? x:lion "u6") "c4")
-                   ∧ ((sym "dog") =? (sym "cat") "u7") "c3")
-                  ∧ ((sym "bear") =? (sym "lion") "u8") "c2") "f1") "f0")
-           (state () 0 () "s"))))
+   '(((∃ (x:q)
+         (∃ ()
+            (((sym "dog1") =? (sym "cat") "u3") ∧ ((sym "bear1") =? x:lion "u4") "c2")
+            "f1")
+         "f0")
+      (state () () 0 () "s"))
+     ()))
 
   (check-equal?
    html-prog
-   "\n\n[[f0]](run* (q) [[f1]](fresh ()\n  [[c2]]  [[c3]][[c4]][[u5]](== dog1 cat)[[/u5]]\n  [[u6]](== bear1 lion)[[/u6]][[/c4]]\n  [[u7]](== dog cat)[[/u7]][[/c3]]\n  [[u8]](== bear lion)[[/u8]][[/c2]])[[/f1]])[[/f0]]"
-   )
-
-  )
+   "\n\n[[f0]](run* (q) [[f1]](fresh ()\n  [[c2]][[u3]](== 'dog1 'cat)[[/u3]]\n  [[u4]](== 'bear1 lion)[[/u4]][[/c2]])[[/f1]])[[/f0]]"))

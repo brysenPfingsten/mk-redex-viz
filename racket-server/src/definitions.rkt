@@ -44,6 +44,7 @@
 
   ;----------------------Goals----------------------------
   [g ⊤
+     ⊥             ; Failure
      (t =? t o)    ; Syntactic equality w/ tag
      (t != t o)    ; Syntactic disequality w/ tag
      (r t ... o)   ; Relation call w/ tag
@@ -145,8 +146,17 @@
   [(fresh-sub c x_1 x_2 ...)
    ,(cons (term (x_1 c)) (term (fresh-sub ,(add1 (term c)) x_2 ...)))])
 
-(define-relation L
-  occurs? ⊆ natural × t × sub
-  [(occurs? natural (t : _) sub) (occurs? natural t sub)]
-  [(occurs? natural (_ : t) sub) (occurs? natural t sub)]
-  [(occurs? natural_1 natural_1 sub)])
+;; occurs? : does logic variable `natural` appear in `t` under `sub`?
+;; Every subterm is walked before it is inspected, so variables bound in the
+;; substitution are followed (e.g. 0 occurs in 1 when 1 ↦ (0 : empty)).
+(define-metafunction L
+  occurs? : natural t sub -> boolean
+  [(occurs? natural t sub) (occurs?/walked natural (walk t sub) sub)])
+
+(define-metafunction L
+  occurs?/walked : natural t sub -> boolean
+  [(occurs?/walked natural_1 natural_1 sub) #t]
+  [(occurs?/walked natural (t_1 : t_2) sub)
+   ,(or (term (occurs? natural t_1 sub))
+        (term (occurs? natural t_2 sub)))]
+  [(occurs?/walked _ _ _) #f])

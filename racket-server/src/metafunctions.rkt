@@ -59,6 +59,9 @@
   [(goal->json ⊤)
    ,(hasheq 'name "Succeed")]
 
+  [(goal->json ⊥)
+   ,(hasheq 'name "Fail")]
+
   [(goal->json (t_1 =? t_2 o))
    ,(let* ([left-json (term (term->json  t_1))]
            [right-json (term (term->json t_2))])

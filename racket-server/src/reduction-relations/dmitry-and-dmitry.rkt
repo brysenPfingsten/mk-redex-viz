@@ -53,6 +53,10 @@ and then CPS and Defunc it.
                            (where σ (state sub_1 c (,@(term trail) (t_1 =? t_2 o)) o_1))
                            "UnifySuccess"]
 
+                      [==> (⊥ σ)
+                           (∂ () #f)
+                           "Fail"]
+
                       [==> ((g_1 ∨ g_2 _) (state sub c trail o))
                            (∂ ((g_1 (state sub c trail o)) <-+ (g_2 (state sub c trail ,(symbol->string (gensym))))) #f)
                            "Disj"]
