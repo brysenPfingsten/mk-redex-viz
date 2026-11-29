@@ -302,8 +302,8 @@ button.icon { width: 30px; padding: 0; display: inline-grid; place-items: center
 .track input[type="range"]::-moz-range-thumb {
   width: 12px; height: 12px; border-radius: 50%; background: var(--panel); border: 3px solid var(--accent);
 }
-.track-tip {
-  position: absolute; bottom: 22px; transform: translateX(-50%); white-space: nowrap; z-index: 20;
+.track .track-tip {
+  position: absolute; top: auto; bottom: 22px; height: auto; transform: translateX(-50%); white-space: nowrap; z-index: 20;
   background: var(--text); color: var(--bg); font-size: 12px; padding: 3px 7px; border-radius: 5px; pointer-events: none;
 }
 
