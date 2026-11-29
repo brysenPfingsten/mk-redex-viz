@@ -60,19 +60,12 @@
      (values nqv prog)]
     [_ (error "Invalid token")]))
 
-;; read-all : string -> (listof s-expression)
-(define (read-all str)
-  (define in (open-input-string str))
-  (let loop ()
-    (define e (read in))
-    (if (eof-object? e) '() (cons e (loop)))))
-
 ;; init-program : string -> jsexpr
 ;; Purpose: Parses and checks a miniKanren program and returns its initial
 ;;          tree, the tagged source for the editor, and a token to step from.
 (define (init-program text)
   (check-syntax-capture-error text)
-  (define-values (prog html) (parse-prog (read-all text)))
+  (define-values (prog html) (parse-program text))
   (check-well-formed prog)
   (define nqv (num-query-vars prog))
   (hasheq 'html html

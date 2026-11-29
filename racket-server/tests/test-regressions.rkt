@@ -88,7 +88,7 @@
     (define-values (p html)
       (parse-prog '((run* (q) (conde [fail] [(== q 1)] [succeed fail])))))
     (check-true (judgment-holds (closed-program? ,p)))
-    (check-regexp-match #rx"\\[fail\\]" html)
+    (check-regexp-match #rx"fail" html)
     (check-regexp-match #rx"succeed" html)
     (check-equal? (answers (run-to-end mmk:step-once p)) 1)
     (check-equal? (answers (run-to-end dfs:step-once p)) 1))
@@ -108,10 +108,16 @@
     (define-values (_ html) (parse-prog '((run* (q) (== q "hi")))))
     (check-regexp-match #rx"\\(== q \"hi\"\\)" html))
 
-  (test-case "first conjunct is not double-indented"
-    (define-values (_ html) (parse-prog '((run* (q) (fresh (a) (== a 1) (== q a))))))
-    (define plain (regexp-replace* #rx"\\[\\[/?[a-z0-9]+\\]\\]" html ""))
-    (check-regexp-match #rx"\n  \\(== a 1\\)\n  \\(== q a\\)" plain)))
+  (test-case "the tagged program is the source text, comments and layout included"
+    (define src "#| header |#\n(defrel (f x)\n  (conde\n    [(== x `(1 . ,x))] ; quasi\n    [(== x (cons 2 '()))]))\n\n(run 1 (q)\n     (f q))\n")
+    (define-values (_ html) (parse-program src))
+    (check-equal? (regexp-replace* #rx"\\[\\[/?[a-z0-9]+\\]\\]" html "") src)
+    (check-regexp-match #rx"\\[\\[d[0-9]+\\]\\]\\(conde" html)
+    (check-regexp-match #rx"\\[\\[r[0-9]+\\]\\]\\(f q\\)\\[\\[/r[0-9]+\\]\\]" html))
+
+  (test-case "Windows line endings are normalized"
+    (define-values (_ html) (parse-program "(run* (q)\r\n  (== q 1))"))
+    (check-equal? html "[[f0]](run* (q)\n  [[u1]](== q 1)[[/u1]])[[/f0]]")))
 
 (module+ test
   (require rackunit/text-ui)

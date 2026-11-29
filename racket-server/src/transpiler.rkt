@@ -1,13 +1,13 @@
 #lang racket
 (require redex/reduction-semantics)
 
-(provide parse-prog)
+(provide parse-program
+         parse-prog)
 
 ;-----------------Structures-------------------
 (struct prog (relations query) #:transparent)
 (struct fresh (vars goal) #:transparent)
 (struct conde (clauses) #:transparent)
-(struct disj (g1 g2) #:transparent)
 (struct conj (g1 g2) #:transparent)
 (struct unify (t1 t2) #:transparent)
 (struct diseq (t1 t2) #:transparent)
@@ -23,53 +23,36 @@
 (struct run (n q goal) #:transparent)
 ;-----------------------------------------------
 
-;; map/fold: (T A -> (values R A)) (listof T) A -> (values (listof R) A)
-;; Purpose: Like map, but threads an accumulator state through each call.
-;;          The function f takes an element of the list and a state,
-;;          and returns a result and an updated state.
-;;
-;; Example:
-;;   (map/fold (λ (x s) (values (+ x s) (* s 2))) '(1 2 3) 1)
-;;    => values '(2 4 7), 8
-(define (map/fold f lst init-state)
-  (let loop ([lst lst] [acc '()] [state init-state])
+;; A source span as 0-based [start, end) character offsets into the program text.
+(struct span (start end) #:transparent)
+
+;; The span of each parsed goal, keyed by the goal struct itself.
+(define current-spans (make-parameter #f))
+
+;; located : goal syntax-or-span -> goal
+;; Purpose: Records where in the source text a goal came from.
+(define (located g where)
+  (define s
+    (if (span? where)
+        where
+        (and (syntax-position where) (syntax-span where)
+             (span (sub1 (syntax-position where))
+                   (+ (sub1 (syntax-position where)) (syntax-span where))))))
+  (when (and s (current-spans)) (hash-set! (current-spans) g s))
+  g)
+
+(define (span-of g) (and (current-spans) (hash-ref (current-spans) g #f)))
+
+;; map/fold : (T A -> (values R A)) (listof T) A -> (values (listof R) A)
+;; Purpose: Like map, but threads an accumulator through each call.
+(define (map/fold f lst init)
+  (let loop ([lst lst] [acc '()] [state init])
     (if (null? lst)
         (values (reverse acc) state)
         (let-values ([(v s1) (f (car lst) state)])
           (loop (cdr lst) (cons v acc) s1)))))
 
-;; map/fold-with-guids: (T Nat -> (values R Nat (listof String))) (listof T) Nat
-;;                      -> (values (listof R) Nat (listof String))
-;;
-;; Purpose: Like map/fold, but threads an integer counter through each call and
-;;          accumulates a list of generated GUIDs. The function f takes
-;;          an element of the list and a counter, and returns a result, an updated
-;;          counter, and a list of GUIDs associated with that element.
-;;
-;; Example:
-;;   (map/fold-with-guids
-;;    (λ (x n) (values (* x 2) (+ n 1) (list (format "g~a" n))))
-;;    '(1 2 3) 0)
-;;   => values '(2 4 6), 3, '("g0" "g1" "g2")
-(define (map/fold-with-guids f lst init-counter)
-  (let loop ([lst lst] [acc '()] [count init-counter] [guids '()])
-    (if (null? lst)
-        (values (reverse acc) count guids)
-        (let-values ([(v c2 g2) (f (car lst) count)])
-          (loop (cdr lst)
-                (cons v acc)
-                c2
-                (append guids g2))))))
-
-
-;; next-g-id: String Number -> (values String Number)
-;; Purpose: Creates a GUID based on the given prefix and counter and returns
-;;          the GUID and the next count
-(define (next-g-id prefix counter)
-  (values (string-append prefix (number->string counter)) (add1 counter)))
-
-;; konst->term: konst -> term
-;; Purpose: Convert a konst structure to a term
+;; konst->term : konst -> term
 (define (konst->term const)
   (match const
     [(konst s) #:when (symbol? s) `(sym ,(symbol->string s))]
@@ -77,538 +60,218 @@
     [(konst b) #:when (boolean? b) b]
     [(konst n) #:when (number? n) `(nat ,n)]))
 
-;; transpile: struct Nat -> (values model-term Nat (listof String))
-;; Purpose: To compile the nested structures into the language of our model
-(define (transpile expr count)
+;; transpile : AST natural (string span -> void) -> (values model-term natural)
+;; Purpose: Compiles the AST into the model's language, numbering goals in
+;;          traversal order and reporting each goal id with its source span.
+(define (transpile expr count tag!)
+  (define (next prefix count)
+    (define id (string-append prefix (number->string count)))
+    (define s (span-of expr))
+    (when s (tag! id s))
+    (values id (add1 count)))
+  (define (each xs count) (map/fold (λ (x c) (transpile x c tag!)) xs count))
   (match expr
-
     [(prog rels q)
-     #:when (prog? expr)
-     (define-values (trs count1 guids1)
-       (map/fold-with-guids transpile rels count))
-     (define-values (tq count2 guids2)
-       (transpile q count1))
-     (values `(,tq ,trs) count2 (append guids1 guids2))]
+     (define-values (trs count1) (each rels count))
+     (define-values (tq count2) (transpile q count1 tag!))
+     (values `(,tq ,trs) count2)]
 
     [(fresh vars goal)
-     #:when (fresh? expr)
-     (define-values (id count1) (next-g-id "f" count))
-     (define-values (tvars count2 guids1)
-       (map/fold-with-guids transpile vars count1))
-     (define-values (tgoal count3 guids2)
-       (transpile goal count2))
-     (values `(∃ ,tvars ,tgoal ,id) count3 (cons id (append guids1 guids2)))]
-
+     (define-values (id count1) (next "f" count))
+     (define-values (tgoal count2) (transpile goal count1 tag!))
+     (values `(∃ ,(map term->model vars) ,tgoal ,id) count2)]
 
     [(conde clauses)
-     #:when (conde? expr)
-     (define-values (id count1) (next-g-id "d" count))
-     (struct acc (expr count guids))
-     (define final-acc
-       (foldr
-        (λ (clause accum)
-          (define-values (t-clause new-count new-guids)
-            (transpile clause (acc-count accum)))
-          (acc (if (null? (acc-expr accum))
-                   t-clause
-                   `(,t-clause ∨ ,(acc-expr accum) ,id))
-               new-count
-               (append new-guids (acc-guids accum))))
-        (acc '() count1 '())
-        clauses))
-     (define final-expr (acc-expr final-acc))
-     (define final-count (acc-count final-acc))
-     (define final-guids (acc-guids final-acc))
-     (values final-expr final-count  (cons id final-guids))]
+     (define-values (id count1) (next "d" count))
+     (define-values (tclauses count2) (each clauses count1))
+     (values (if (null? tclauses)
+                 (term ⊥)
+                 (foldr (λ (c rest) `(,c ∨ ,rest ,id)) (last tclauses) (drop-right tclauses 1)))
+             count2)]
 
     [(conj g1 g2)
-     #:when (conj? expr)
-     (define-values (id count1) (next-g-id "c" count))
-     (define-values (tg1 count2 guids1) (transpile g1 count1))
-     (define-values (tg2 count3 guids2) (transpile g2 count2))
-     (values `(,tg1 ∧ ,tg2 ,id) count3 (cons id (append guids1 guids2)))]
+     (define-values (id count1) (next "c" count))
+     (define-values (tg1 count2) (transpile g1 count1 tag!))
+     (define-values (tg2 count3) (transpile g2 count2 tag!))
+     (values `(,tg1 ∧ ,tg2 ,id) count3)]
 
     [(unify t1 t2)
-     #:when (unify? expr)
-     (define-values (id count1) (next-g-id "u" count))
-     (define-values (tt1 count2 guids1) (transpile t1 count1))
-     (define-values (tt2 count3 guids2) (transpile t2 count2))
-     (values `(,tt1 =? ,tt2 ,id) count3 (cons id (append guids1 guids2)))]
+     (define-values (id count1) (next "u" count))
+     (values `(,(term->model t1) =? ,(term->model t2) ,id) count1)]
 
     [(diseq t1 t2)
-     #:when (diseq? expr)
-     (define-values (id count1) (next-g-id "u" count))
-     (define-values (tt1 count2 guids1) (transpile t1 count1))
-     (define-values (tt2 count3 guids2) (transpile t2 count2))
-     (values `(,tt1 != ,tt2 ,id) count3 (cons id (append guids1 guids2)))]
+     (define-values (id count1) (next "u" count))
+     (values `(,(term->model t1) != ,(term->model t2) ,id) count1)]
 
-    [(succeed) #:when (succeed? expr) (values (term ⊤) count '())]
-    [(fail)    #:when (fail? expr)    (values (term ⊥) count '())]
+    [(succeed) (values (term ⊤) count)]
+    [(fail)    (values (term ⊥) count)]
 
     [(relcall name terms)
-     #:when (relcall? expr)
-     (define-values (id count1) (next-g-id "r" count))
-     (define-values (tname count2 guids1) (transpile name count1))
-     (define-values (tterms count3 guids2)
-       (map/fold-with-guids transpile terms count2))
-     (values `(,tname ,@tterms ,id) count3 (cons id (append guids1 guids2)))]
-
-    [(nil) #:when (nil? expr) (values (term empty) count '())]
-    
-    [(konst k) #:when (konst? expr) (values (konst->term expr) count '())]
-    
-    [(kons a d)
-     #:when (kons? expr)
-     (define-values (ta count1 guids1) (transpile a count))
-     (define-values (td count2 guids2) (transpile d count1))
-     (values `(,ta : ,td) count2 (append guids1 guids2))]
-
-    [(var v)
-     #:when (var? expr)
-     (values (string->symbol (string-append "x:" (symbol->string (var-v v))))
-             count
-             '())]
-
-    [(relname name)
-     #:when (relname? expr)
-     (values (string->symbol (string-append "r:" (symbol->string name)))
-             count
-             '())]
+     (define-values (id count1) (next "r" count))
+     (values `(,(term->model name) ,@(map term->model terms) ,id) count1)]
 
     [(defrel name lop goal)
-     #:when (defrel? expr)
-     (define-values (tname count1 guids1) (transpile name count))
-     (define-values (tlop count2 guids2)
-       (map/fold-with-guids transpile lop count1))
-     (define-values (tgoal count3 guids3) (transpile goal count2))
-     (values `(,tname ,tlop ,tgoal)
-             count3
-             (append guids1 guids2 guids3))]
+     (define-values (tgoal count1) (transpile goal count tag!))
+     (values `(,(term->model name) ,(map term->model lop) ,tgoal) count1)]
 
     [(run n qs goal)
-     #:when (run? expr)
-     (define-values (id count1) (next-g-id "f" count))
-     (define-values (tq count2 guids1) (map/fold-with-guids transpile qs count1))
-     (define-values (tg count3 guids2) (transpile goal count2))
-     (values `((∃ ,tq ,tg ,id) (state () () 0 () "s"))
-             count3
-             (cons id (append guids1 guids2)))]))
+     (define-values (id count1) (next "f" count))
+     (define-values (tg count2) (transpile goal count1 tag!))
+     (values `((∃ ,(map term->model qs) ,tg ,id) (state () () 0 () "s")) count2)]))
 
-;; konst->string: konst -> string
-;; Purpose: Convert a konst structure to a string
-(define (konst->string const)
-  (match const
-    [(konst s) #:when (symbol? s) (format "'~a" (symbol->string s))]
-    [(konst s) #:when (string? s) (format "~s" s)]
-    [(konst b) #:when (boolean? b) (if b "#t" "#f")]
-    [(konst n) #:when (number? n) (number->string n)]))
+;; term->model : term-AST -> model term
+(define (term->model t)
+  (match t
+    [(nil) (term empty)]
+    [(konst _) (konst->term t)]
+    [(kons a d) `(,(term->model a) : ,(term->model d))]
+    [(? var? x) (string->symbol (string-append "x:" (symbol->string (var-v x))))]
+    [(relname name) (string->symbol (string-append "r:" (symbol->string name)))]))
 
-;; TODO: What the hell is going on here. Seems like way to much edge casing just to get it wrong sometimes.
-;; Should probably (within compilation) capture what `type` of list/pair we are parsing.
-;; Something like cons list, quasi pair, quote pair, (list ...), etc and so the lists are actually reproducable
-;; Or, rather than building an AST, build both a CST so the output is the same as its input except with tags
+;; form-head : syntax -> (or symbol #f)
+(define (form-head stx)
+  (define parts (syntax->list stx))
+  (and parts (pair? parts) (symbol? (syntax-e (car parts))) (syntax-e (car parts))))
 
-(define (term->string t)
-  (cond
-    [(konst? t) (konst->string t)]
-    [(nil? t) "'()"]
-    [(var? t) (symbol->string (var-v t))]
-    [(relname? t) (symbol->string (relname-name t))]
-    [(kons? t) (kons->string t)]
-    [else t]
-    ))
+(define (bad what stx)
+  (error (format "Expected ~a, but got: ~s" what (syntax->datum stx))))
 
-;; map/kons: (T -> R) (kons of T) -> (kons of R)
-;; Purpose: map but for our cons
-(define (map/kons f k)
-  (match k
-    [_ #:when (nil? k) '()]
-    [(kons a d) #:when (kons? k)
-                (cons (f a) (map/kons f d))]
-    [_ (list (f k))]
-    ))
+(define (parse-run stx)
+  (define parts (or (syntax->list stx) (bad "a run form" stx)))
+  (define r
+    (match (map syntax->datum parts)
+      [`(run ,n (,q ..1) . ,_)
+       (run n (map var q) (conj-goals (map parse-goal (cdddr parts))))]
+      [`(run* (,q ..1) . ,_)
+       (run +inf.0 (map var q) (conj-goals (map parse-goal (cddr parts))))]
+      [_ (bad "(run n (q ...) goal ...) or (run* (q ...) goal ...)" stx)]))
+  (located r stx))
 
-;; kons->string: kons -> string
-;; Purpose: Convert a kons structure to a string
-(define (kons->string l)
-  (let* ([l^ (map/kons term->string l)]
-         [l^^ (string-join l^ " ")]
-         [d (kons-d l)])
-    (if (or (kons? d) (nil? d))
-        (format "(list ~a)" l^^)
-        (format "(cons ~a)" l^^))))
+(define (parse-relation-def stx)
+  (define parts (or (syntax->list stx) (bad "a defrel form" stx)))
+  (match (map syntax->datum parts)
+    [`(defrel (,r . ,params) . ,_)
+     (defrel (relname r) (map var params) (conj-goals (map parse-goal (cddr parts))))]
+    [_ (bad "(defrel (name arg ...) goal ...)" stx)]))
 
-(define (kons->string/help l)
-  (match l
-    [(kons a nil) #:when (nil? nil)
-                  (kons->string/help a)]
-    [(var v) #:when (var? l)
-                (format "~a" (var-v v))]
-    [(konst k) #:when (konst? l)
-               (konst->string l)]
-    [(kons a d)
-     (format "~a ~a"
-             (kons->string/help a)
-             (kons->string/help d))]
-    ))
+;; parse-goal : syntax -> goal
+;; Forms: fresh conde == =/= succeed fail and relation calls
+(define (parse-goal stx)
+  (define parts (syntax->list stx))
+  (define g
+    (match (syntax->datum stx)
+      [`(fresh ,vars . ,_) (fresh (map var vars) (conj-goals (map parse-goal (cddr parts))))]
+      [`(conde . ,_) (conde (map parse-clause (cdr parts)))]
+      [`(== ,t1 ,t2) (unify (parse-term t1) (parse-term t2))]
+      [`(=/= ,t1 ,t2) (diseq (parse-term t1) (parse-term t2))]
+      ['succeed (succeed)]
+      ['fail (fail)]
+      [`(,(? symbol? r) . ,terms) (relcall (relname r) (map parse-term terms))]
+      [_ (bad "a goal" stx)]))
+  (located g stx))
 
-(define (add2 n) (+ n 2))
+(define (parse-clause stx)
+  (conj-goals (map parse-goal (or (syntax->list stx) (bad "a conde clause" stx)))))
 
-
-(define (add-guids expr s guids)
-  (match expr
-    [(prog rels query)
-     #:when (prog? expr)
-     (define-values (rel-strings guids1)
-       (map/fold (λ (r g) (add-guids r 0 g)) rels guids))
-     (define-values (query-str guids2)
-       (add-guids query 0 guids1))
-     (values (string-append (string-join rel-strings "\n\n")
-                            "\n\n"
-                            query-str)
-             guids2)]
-
-    [(fresh vars goal)
-     #:when (fresh? expr)
-     (define id (car guids))
-     (define rest (cdr guids))
-     (define-values (vars-str rest1)
-       (map/fold (λ (v gs) (add-guids v 0 gs)) vars rest))
-     (define-values (goal-str rest2)
-       (add-guids goal (add2 s) rest1))
-     (values (format "~a[[~a]](fresh (~a)\n~a)[[/~a]]"
-                     (make-string s #\space)
-                     id
-                     (string-join vars-str " ")
-                     goal-str
-                     id)
-             rest2)]
-
-    [(conde clauses)
-     #:when (conde? expr)
-     (define id (car guids))
-     (define rest (cdr guids))
-     (define (indent n) (make-string n #\space))
-
- 
-     (define-values (clause-strs remaining-guids)
-       (map/fold
-        (λ (clause g)
-          (define-values (clause-str new-g) (add-guids clause (+ s 3) g))
-          (values (format "~a[~a]"
-                          (indent (+ s 2))
-                          (string-trim clause-str #:right? #f))
-                  new-g))
-        clauses
-        rest))
-
-     (define body (string-join clause-strs "\n"))
-
-     (values (format "~a[[~a]](conde\n~a)[[/~a]]"
-                     (indent s)
-                     id
-                     body
-                     id)
-             remaining-guids)]
-
-
-    [(conj g1 g2)
-     #:when (conj? expr)
-     (define id (car guids))
-     (define rest (cdr guids))
-     (define-values (tg1 rest1) (add-guids g1 s rest))
-     (define-values (tg2 rest2) (add-guids g2 s rest1))
-     (match-define (list _ indent body) (regexp-match #px"^(\\s*)(.*)$" tg1))
-     (values (format "~a[[~a]]~a\n~a[[/~a]]"
-                     indent
-                     id
-                     body
-                     tg2
-                     id)
-             rest2)]
-
-    [(unify t1 t2)
-     #:when (unify? expr)
-     (define id (car guids))
-     (define rest (cdr guids))
-     (define-values (tt1 rest1) (add-guids t1 0 rest))
-     (define-values (tt2 rest2) (add-guids t2 0 rest1))
-     (values (format "~a[[~a]](== ~a ~a)[[/~a]]"
-                     (make-string s #\space)
-                     id
-                     tt1
-                     tt2
-                     id)
-             rest2)]
-
-    [(diseq t1 t2)
-     #:when (diseq? expr)
-     (define id (car guids))
-     (define rest (cdr guids))
-     (define-values (tt1 rest1) (add-guids t1 0 rest))
-     (define-values (tt2 rest2) (add-guids t2 0 rest1))
-     (values (format "~a[[~a]](=/= ~a ~a)[[/~a]]"
-                     (make-string s #\space)
-                     id
-                     tt1
-                     tt2
-                     id)
-             rest2)]
-
-    [(relcall name terms)
-     #:when (relcall? expr)
-     (define id (car guids))
-     (define rest (cdr guids))
-     (define-values (tname rest1) (add-guids name 0 rest))
-     (define-values (tterms rest2)
-       (map/fold (λ (t g) (add-guids t 0 g)) terms rest1))
-     (values (format "~a[[~a]](~a ~a)[[/~a]]"
-                     (make-string s #\space)
-                     id
-                     tname
-                     (string-join tterms " ")
-                     id)
-             rest2)]
-
-    [(succeed)      #:when (succeed? expr) (values (format "~asucceed" (make-string s #\space)) guids)]
-    [(fail)         #:when (fail? expr)    (values (format "~afail" (make-string s #\space)) guids)]
-    [(nil)          #:when (nil? expr)     (values "'()" guids)]
-    [(konst k)      #:when (konst? expr)   (values (konst->string expr) guids)]
-    [(kons _ _)     #:when (kons? expr)    (values (kons->string expr) guids)]
-    [(var v)        #:when (var? expr)     (values (symbol->string (var-v v)) guids)]
-    [(relname name) #:when (relname? expr) (values (symbol->string name) guids)]
-
-    [(defrel rname lop goal)
-     #:when (defrel? expr)
-     (define-values (trname g1) (add-guids rname 0 guids))
-     (define-values (tlop g2)
-       (map/fold (λ (v g) (add-guids v 0 g)) lop g1))
-     (define-values (tgoal g3) (add-guids goal 2 g2))
-     (values (format "(defrel (~a ~a)\n~a)"
-                     trname
-                     (string-join tlop " ")
-                     tgoal)
-             g3)]
-
-    [(run n qs goal)
-     #:when (run? expr)
-     (define id (car guids))
-     (define rest (cdr guids))
-     (define-values (tq r1)
-       (map/fold (λ (q g) (add-guids q 0 g)) qs rest))
-     (define-values (tg r2) (add-guids goal 0 r1))
-     (values (format "[[~a]](run~a ~a ~a)[[/~a]]"
-                     id
-                     (if (= n +inf.0) "*" (format " ~a" n))
-                     tq
-                     tg
-                     id)
-             r2)]
-
-    [_ (error "Unrecognized AST node in add-guids" expr)]))
-
-(define (parse-run r)
-  (match r
-    [`(run ,n (,q ..1) . ,gs) (run n (map var q) (conj-goals (map parse-goal gs)))]
-    [`(run* (,q ..1) . ,gs) (run +inf.0 (map var q) (conj-goals (map parse-goal gs)))]))
-
-(define (parse-relation-defs a-lor)
-  (map parse-relation-def a-lor))
-
-(define (parse-relation-def a-relation)
-  (match a-relation
-    [`(defrel (,r . ,params) . ,gs) (defrel
-                                      (relname r)
-                                      (map var params)
-                                      (conj-goals (map parse-goal gs)))]))
-
-;; fresh conde == succeed fail
-(define (parse-goal goal)
-  (match goal
-    [`(fresh ,vars . ,goals) (fresh (map var vars) (conj-goals (map parse-goal goals)))]
-    [`(conde . ,clauses) (conde (map parse-clause clauses))]
-    [`(== ,t1 ,t2) (unify (parse-term t1) (parse-term t2))]
-    [`(=/= ,t1 ,t2) (diseq (parse-term t1) (parse-term t2))]
-    ['succeed (succeed)]
-    ['fail (fail)]
-    [`(,r . ,terms) (relcall (relname r) (map parse-term terms))]))
- 
-(define (parse-clause goals)
-  (conj-goals (map parse-goal goals)))
-
-;; conj-goals: (listof goal) -> goal
-;; Purpose: Conjoins the goals; an empty body is `succeed`.
+;; conj-goals : (listof goal) -> goal
+;; Purpose: Left-associates the goals into conjunctions, each spanning the
+;;          source of its conjuncts; an empty body is `succeed`.
 (define (conj-goals goals)
   (if (null? goals)
       (succeed)
-      (foldl (λ (c a) (conj a c)) (car goals) (cdr goals))))
+      (for/fold ([acc (car goals)]) ([g (cdr goals)])
+        (define a (span-of acc))
+        (define b (span-of g))
+        (located (conj acc g) (and a b (span (span-start a) (span-end b)))))))
 
-;; primitive-value?: any -> bool
-;; True if the given value is a symbol, string, boolean, or number. False otherwise.
 (define (primitive-value? v)
-  (or (symbol? v)
-      (string? v)
-      (boolean? v)
-      (number? v)))
-
+  (or (symbol? v) (string? v) (boolean? v) (number? v)))
 
 (define (parse-term-within-quote t)
   (match t
-    [(cons qta qtb) (kons (parse-term-within-quote qta)
-                          (parse-term-within-quote qtb))]
-    [k #:when (primitive-value? k) (konst k)]
+    [(cons a d) (kons (parse-term-within-quote a) (parse-term-within-quote d))]
+    [(? primitive-value? k) (konst k)]
     ['() (nil)]))
-
-(define (kons*-terms lot)
-  (foldr kons (nil) lot))
 
 (define (parse-term-within-qquote t)
   (match t
     [(list 'unquote expr) (parse-term expr)]
-    [(cons qta qtb) (kons (parse-term-within-qquote qta)
-                          (parse-term-within-qquote qtb))]
-    [k #:when (primitive-value? k) (konst k)]
+    [(cons a d) (kons (parse-term-within-qquote a) (parse-term-within-qquote d))]
+    [(? primitive-value? k) (konst k)]
     ['() (nil)]))
-
 
 (define (parse-term t)
   (match t
     [`(quote ,subterm) (parse-term-within-quote subterm)]
     [`(quasiquote ,expr) (parse-term-within-qquote expr)]
     [`(cons ,ta ,td) (kons (parse-term ta) (parse-term td))]
-    [`(list . ,args) (kons*-terms (map parse-term args))]
-    [sym #:when (symbol? sym) (var sym)]
-    [k #:when (primitive-value? k) (konst k)]))
+    [`(list . ,args) (foldr kons (nil) (map parse-term args))]
+    [(? symbol? s) (var s)]
+    [(? primitive-value? k) (konst k)]))
 
-;; defrels run -> model program
-;; Translate the relation definitions and run query of a minikanren
-;; program into our redex syntax
-(define (parse-prog lst)
-  (define-values (defrels run)
-    (let ([result
-           (foldl
-            (λ (expr acc)
-              (match acc
-                [(cons defs run-expr)
-                 (match expr
-                   [`(defrel . ,_) (cons (cons expr defs) run-expr)]
-                   [`(run . ,_)    (cons defs expr)]
-                   [`(run* . ,_)   (cons defs expr)]
-                   [_ (error (format "Expected a defrel, run, or run* form, but got: ~s" expr))])]))
-            (cons '() #f)
-            lst)])
-      (values (reverse (car result)) (cdr result))))
+;; read-program : string -> (listof syntax)
+(define (read-program text)
+  (define in (open-input-string text))
+  (port-count-lines! in)
+  (parameterize ([read-accept-reader #f] [read-accept-lang #f])
+    (let loop ()
+      (define stx (read-syntax 'program in))
+      (if (eof-object? stx) '() (cons stx (loop))))))
 
-  (unless run
+;; insert-tags : string (listof (list string span)) -> string
+;; Purpose: Wraps each tagged span of the text in [[id]]...[[/id]], nesting
+;;          tags that share an endpoint by their extent.
+(define (insert-tags text tags)
+  (define events
+    (append*
+     (for/list ([t tags] [order (in-naturals)])
+       (match-define (list id (span s e)) t)
+       (list (list s 1 (- s e) order (format "[[~a]]" id))
+             (list e 0 (- e s) (- order) (format "[[/~a]]" id))))))
+  (define sorted
+    (sort events
+          (λ (a b)
+            (for/first ([x a] [y b] #:unless (equal? x y)) (< x y)))
+          #:key (λ (ev) (take ev 4))))
+  (define out (open-output-string))
+  (for/fold ([pos 0]) ([ev sorted])
+    (write-string text out pos (first ev))
+    (write-string (last ev) out)
+    (first ev))
+  (write-string text out (if (null? sorted) 0 (first (last sorted))))
+  (get-output-string out))
+
+;; parse-program : string -> (values p string)
+;; Purpose: Translates the relation definitions and run query of a miniKanren
+;;          program into the model's language, and returns the source text
+;;          unchanged except for [[id]]...[[/id]] tags around each goal.
+(define (parse-program text0)
+  (define text (string-replace text0 "\r\n" "\n"))
+  (define forms (read-program text))
+  (define-values (defrels runs)
+    (partition (λ (stx) (eq? (form-head stx) 'defrel))
+               (for/list ([stx forms])
+                 (unless (memq (form-head stx) '(defrel run run*))
+                   (bad "a defrel, run, or run* form" stx))
+                 stx)))
+  (when (null? runs)
     (error "Program must contain a run or run* query"))
+  (parameterize ([current-spans (make-hasheq)])
+    (define ast (prog (map parse-relation-def defrels) (parse-run (last runs))))
+    (define tags '())
+    (define-values (model _)
+      (transpile ast 0 (λ (id s) (set! tags (cons (list id s) tags)))))
+    (values model (insert-tags text (reverse tags)))))
 
-  ;; Parse AST
-  (define AST
-    (prog (parse-relation-defs defrels)
-          (parse-run run)))
-
-  ;; Transpile AST to redex program and collect generated GUIDs
-  (define-values (REDEX-PROG counter guid-list)
-    (transpile AST 0))
-
-  ;; Tag AST with guids
-  (define-values (GUID-PROG _) (add-guids AST 0 guid-list))
-
-  ;; Return both programs
-  (values REDEX-PROG GUID-PROG))
-
- 
-#;(parse-prog
-   '(defrel (assoco key table value)
-      (fresh (car table-cdr)
-             (== table `(,car . ,table-cdr))
-             (conde ((== `(,key . ,value) car))
-                    ((assoco key table-cdr value)))))
-   '(defrel (same-lengtho l1 l2)
-      (conde ((== l1 '()) (== l1 '()))
-             ((fresh (car1 cdr1 car2 cdr2)
-                     (== l1 `(,car1 . ,cdr1))
-                     (== l2 `(,car2 . ,cdr2))
-                     (same-lengtho cdr1 cdr2)))))
-   '(defrel (make-assoc-tableo l1 l2 table)
-      (conde ((== l1 '()) (== l1 '()) (== table '()))
-             ((fresh (car1 cdr1 car2 cdr2 cdr3)
-                     (== l1 `(,car1 . ,cdr1))
-                     (== l2 `(,car2 . ,cdr2))
-                     (== table `((,car1 . ,car2) . ,cdr3))
-                     (make-assoc-tableo cdr1 cdr2 cdr3)))))
-   '(run 5 (q) (same-lengtho '(abc def ghi) q)))
-
-#;(parse-prog
-  '((run* (q) (=/= q 'bear) (== q 'bear))))
-
-#;(parse-prog
-  '((defrel (membero l x out)
-  (fresh (a d)
-    (== (cons a d) l)
-    (conde
-      [(== a x) (== l out)]
-      [(=/= a x) (membero d x out)])))
-
-(run* (q) (membero (list 1 2 3 4) 2 q))))
-
-#|
-(defrel (membero l x out)
-  (fresh (a d)
-    (== (cons a d) l)
-    (conde
-      [(== a x) (== l out)]
-      [(=/= a x) (membero d x out)])))
-
-(run* (q) (membero (list 1 2 3 4) 2 q))
-|#
-
-
-#;'(prog ((r:make-assoc-tableo x:l1 x:l2 x:table
-                               (((x:l1 =? empty) ∧ ((x:l1 =? empty) ∧ (x:table =? empty)))
-                                ∨
-                                (∃ x:car1 x:cdr1 x:car2 x:cdr2 x:cdr3
-                                   ((x:l1 =? (x:car1 : x:cdr1))
-                                    ∧
-                                    ((x:l2 =? (x:car2 : x:cdr2))
-                                     ∧
-                                     ((x:table =? ((x:car1 : x:car2) : x:cdr3))
-                                      ∧
-                                      (r:make-assoc-tableo x:cdr1 x:cdr2 x:cdr3)))))))
-          (r:same-lengtho x:l1 x:l2
-                          (((x:l1 =? empty) ∧ (x:l1 =? empty))
-                           ∨
-                           (∃ x:car1 x:cdr1 x:car2 x:cdr2
-                              ((x:l1 =? (x:car1 : x:cdr1)) ∧ ((x:l2 =? (x:car2 : x:cdr2)) ∧ (r:same-lengtho x:cdr1 x:cdr2))))))
-          (r:assoco x:key x:table x:value
-                    (∃ x:car x:table-cdr
-                       ((x:table =? (x:car : x:table-cdr)) ∧ (((x:key : x:value) =? x:car) ∨ (r:assoco x:key x:table-cdr x:value))))))
-         ((∃ x:q (r:same-length (abc : (def : (ghi : empty))) x:q)) (state () 0)))
-
-#;(parse-prog
- '((defrel (appendo l s out)
-     (conde
-      [(== l '()) (== out s)]
-      [(fresh (a d res)
-              (== l `(,a . ,d))
-              (== out `(,a . ,res))
-              (appendo d s res))]))
-
-   (defrel (reverseo ls out)
-     (conde
-      [(== ls '()) (== out '())]
-      [(fresh (a d res)
-              (== ls `(,a . ,d))
-              (reverseo d res)
-              (appendo res `(,a) out))]))
-
-   (run* (q) (reverseo '(dog cat bear lion) q))))
-
+;; parse-prog : (listof s-expression) -> (values p string)
+;; Purpose: parse-program for a program given as data, printed one form per line.
+(define (parse-prog forms)
+  (parse-program (string-join (map (λ (f) (format "~s" f)) forms) "\n\n")))
 
 (module+ test
   (require rackunit)
 
-  (define-values (model-prog html-prog)
+  (define-values (model-prog tagged)
     (parse-prog '((run* (q) (fresh () (== 'dog1 'cat) (== 'bear1 lion))))))
 
   (check-equal?
@@ -622,5 +285,10 @@
      ()))
 
   (check-equal?
-   html-prog
-   "\n\n[[f0]](run* (q) [[f1]](fresh ()\n  [[c2]][[u3]](== 'dog1 'cat)[[/u3]]\n  [[u4]](== 'bear1 lion)[[/u4]][[/c2]])[[/f1]])[[/f0]]"))
+   tagged
+   "[[f0]](run* (q) [[f1]](fresh () [[c2]][[u3]](== (quote dog1) (quote cat))[[/u3]] [[u4]](== (quote bear1) lion)[[/u4]][[/c2]])[[/f1]])[[/f0]]")
+
+  (define src "; appendo\n(defrel (appendo l s out)\n  (conde\n    [(== l '()) (== s out)]\n    [(fresh (a d res)\n       (== `(,a . ,d) l) ; head\n       (appendo d s res))]))\n\n(run* (q) (appendo '(1) (list 2) q))\n")
+  (define-values (_ t) (parse-program src))
+  (check-equal? (regexp-replace* #rx"\\[\\[/?[a-z0-9]+\\]\\]" t "") src)
+  (check-regexp-match #rx"\\[\\[u[0-9]+\\]\\]\\(== `\\(,a \\. ,d\\) l\\)\\[\\[/u[0-9]+\\]\\] ; head" t))
