@@ -60,6 +60,8 @@ export interface Patch {
   node: TreeNode;
 }
 
+export type CheckResponse = { ok: true } | { ok: false; error: string; start?: number; end?: number };
+
 export interface InitResponse {
   html: string;
   queryVars: string[];

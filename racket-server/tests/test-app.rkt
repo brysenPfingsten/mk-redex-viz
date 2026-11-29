@@ -37,6 +37,23 @@ EOF
 (define (wire js) (string->jsexpr (jsexpr->string js)))
 
 (define-test-suite APP
+  (test-case "check reports the location of a problem as a character range"
+    (check-equal? (check-program "(run* (q) (== q 1))") (hasheq 'ok #t))
+    (define unclosed (check-program "(run* (q) (== q 1)"))
+    (check-equal? (list (hash-ref unclosed 'start) (hash-ref unclosed 'end)) '(0 1))
+    (define arity (check-program "(run* (q)\n  (== q))"))
+    (check-equal? (list (hash-ref arity 'start) (hash-ref arity 'end)) '(12 18))
+    (check-regexp-match #rx"^==: " (hash-ref arity 'error))
+    (define unbound (check-program "(defrel (f x) (== x 1))\n(run* (q) (g q))"))
+    (check-equal? (list (hash-ref unbound 'start) (hash-ref unbound 'end)) '(35 36))
+    (define no-run (check-program "(defrel (f x) (== x 1))"))
+    (check-false (hash-ref no-run 'ok))
+    (check-false (hash-has-key? no-run 'start)))
+
+  (test-case "check counts characters, not bytes"
+    (define r (check-program "(run* (q) (== q 'λ) (== q))"))
+    (check-equal? (list (hash-ref r 'start) (hash-ref r 'end)) '(20 26)))
+
   (test-case "init returns the tagged source, query variables, tree and token"
     (define r (init-program "(run* (q) (== q 'cat))"))
     (check-regexp-match #rx"\\[\\[u1\\]\\]\\(== q 'cat\\)" (hash-ref r 'html))

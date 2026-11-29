@@ -1,7 +1,8 @@
 #lang racket
 
-(require redex/reduction-semantics)
-(require "judgment-forms.rkt")
+(require redex/reduction-semantics
+         "judgment-forms.rkt"
+         "transpiler.rkt")
 (provide check-well-formed check-syntax-capture-error)
 
 ;; Prog -> String
@@ -12,21 +13,22 @@
       ""
       (error "Program is not well formed!")))
 
+;; A namespace with hosted-minikanren instantiated once, to attach to each check.
+(define minikanren-ns
+  (let ([ns (make-base-namespace)])
+    (parameterize ([current-namespace ns])
+      (namespace-require 'hosted-minikanren))
+    ns))
 
-;; read-all: port -> ListOf sexpression
-;; Purpose: To read the string program into sexpressions
-(define (read-all port)
-  (let ([expr (read port)])
-    (if (eof-object? expr)
-        '()  ;; Stop when EOF is reached
-        (cons expr (read-all port)))))
-
-
-;; String -> String or Error
-;; Purpose: Uses syntax-spec to throw static errors in the given program.
+;; String -> Syntax or Error
+;; Purpose: Expands the program against hosted-minikanren so its static errors
+;;          are raised with source locations in the program text.
 (define (check-syntax-capture-error program-str)
-    (parameterize ([current-namespace (make-base-namespace)])
-      (expand (datum->syntax #f
-                             `(module syntax-checker racket/base
-                                (require hosted-minikanren)
-                                ,@(read-all (open-input-string program-str)))))))
+  (define forms (read-program program-str))
+  (define ns (make-base-namespace))
+  (namespace-attach-module minikanren-ns 'hosted-minikanren ns)
+  (parameterize ([current-namespace ns])
+    (expand (datum->syntax #f
+                           `(module syntax-checker racket/base
+                              (require hosted-minikanren)
+                              ,@forms)))))

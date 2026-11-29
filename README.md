@@ -72,6 +72,7 @@ Each goal-state carries its reified "current answer", computed natively in
 | Endpoint | Body | Response |
 |---|---|---|
 | `GET /models` | | `[{id, label}]` |
+| `POST /check` | `{text}` | `{ok: true}` or `{ok: false, error, start?, end?}` |
 | `POST /init` | `{text}` | `{html, queryVars, tree, token}` |
 | `POST /step` | `{token, model, count}` | `{steps: [{rule, patches}], token, done}` |
 

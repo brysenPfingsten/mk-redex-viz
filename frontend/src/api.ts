@@ -1,4 +1,4 @@
-import type { InitResponse, Model, StepResponse } from './types';
+import type { CheckResponse, InitResponse, Model, StepResponse } from './types';
 
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api/${path}`, {
@@ -22,6 +22,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
 
 export const api = {
   models: () => request<Model[]>('GET', 'models'),
+  check: (text: string, signal?: AbortSignal) => request<CheckResponse>('POST', 'check', { text }, signal),
   init: (text: string) => request<InitResponse>('POST', 'init', { text }),
   step: (token: string, model: string, count: number, signal?: AbortSignal) =>
     request<StepResponse>('POST', 'step', { token, model, count }, signal),

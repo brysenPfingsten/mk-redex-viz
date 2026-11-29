@@ -6,6 +6,7 @@ import { Inspector } from './components/Inspector';
 import { SplitPane } from './components/SplitPane';
 import { DELAYS, Timeline } from './components/Timeline';
 import { TreeView, type TreeViewHandle } from './components/TreeView';
+import { useProgramCheck } from './hooks/useProgramCheck';
 import { useRun } from './hooks/useRun';
 import { examples } from './lib/examples';
 import { load, save } from './lib/storage';
@@ -57,6 +58,7 @@ export default function App() {
   const run = useRun();
   const s = run.state;
   const running = s.phase === 'running' ? s : null;
+  const check = useProgramCheck(code, s.phase === 'editing');
   const step = running?.steps[running.cursor] ?? null;
 
   useEffect(() => {
@@ -234,6 +236,7 @@ export default function App() {
           dark={dark}
           goalHighlight={goalHighlight}
           onTagClick={setGoalHighlight}
+          check={running ? null : check}
         />
         <div className="stage">
           {error && (

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Term, TreeNode } from '../types';
+import { offsetToPosition } from './source';
 import { parseTaggedText } from './tagged';
 import { termText, truncateTokens, termTokens, walkStar } from './terms';
 import { activePath, answerStates, applyPatches, learnNames, nodeId, originOf, sourceId } from './tree';
@@ -207,5 +208,13 @@ describe('sourceId', () => {
     expect(sourceId({ type: 'Proceed', goal: call })).toBe('r4');
     expect(sourceId(call)).toBe('r4');
     expect(sourceId({ type: 'Empty' })).toBe(null);
+  });
+});
+
+describe('offsetToPosition', () => {
+  it('maps server code-point offsets to editor lines and UTF-16 columns', () => {
+    expect(offsetToPosition('(a)\n  (b)', 6)).toEqual({ line: 2, column: 3 });
+    expect(offsetToPosition('(a)\r\n  (b)', 6)).toEqual({ line: 2, column: 3 });
+    expect(offsetToPosition("'𝕏 (b)", 3)).toEqual({ line: 1, column: 5 });
   });
 });

@@ -2,7 +2,9 @@
 (require redex/reduction-semantics)
 
 (provide parse-program
-         parse-prog)
+         parse-prog
+         read-program
+         normalize-newlines)
 
 ;-----------------Structures-------------------
 (struct prog (relations query) #:transparent)
@@ -133,8 +135,15 @@
   (define parts (syntax->list stx))
   (and parts (pair? parts) (symbol? (syntax-e (car parts))) (syntax-e (car parts))))
 
+;; bad : string syntax -> !
+;; Purpose: Raises a syntax error located at the offending form.
 (define (bad what stx)
-  (error (format "Expected ~a, but got: ~s" what (syntax->datum stx))))
+  (raise (exn:fail:syntax (format "Expected ~a, but got: ~s" what (syntax->datum stx))
+                          (current-continuation-marks)
+                          (list stx))))
+
+;; normalize-newlines : string -> string
+(define (normalize-newlines text) (string-replace text "\r\n" "\n"))
 
 (define (parse-run stx)
   (define parts (or (syntax->list stx) (bad "a run form" stx)))
@@ -210,8 +219,10 @@
     [(? primitive-value? k) (konst k)]))
 
 ;; read-program : string -> (listof syntax)
+;; Purpose: Reads the program with source locations, as 0-based character
+;;          offsets into the text with Windows line endings normalized.
 (define (read-program text)
-  (define in (open-input-string text))
+  (define in (open-input-string (normalize-newlines text)))
   (port-count-lines! in)
   (parameterize ([read-accept-reader #f] [read-accept-lang #f])
     (let loop ()
@@ -246,7 +257,7 @@
 ;;          program into the model's language, and returns the source text
 ;;          unchanged except for [[id]]...[[/id]] tags around each goal.
 (define (parse-program text0)
-  (define text (string-replace text0 "\r\n" "\n"))
+  (define text (normalize-newlines text0))
   (define forms (read-program text))
   (define-values (defrels runs)
     (partition (λ (stx) (eq? (form-head stx) 'defrel))

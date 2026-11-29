@@ -18,6 +18,7 @@
 (provide (struct-out model)
          models
          init-program
+         check-program
          step-program
          encode-token
          decode-token
@@ -59,6 +60,30 @@
     [(list (? exact-nonnegative-integer? nqv) prog) #:when (redex-match? L p prog)
      (values nqv prog)]
     [_ (error "Invalid token")]))
+
+;; error->jsexpr : exn -> jsexpr
+;; Purpose: The error message, with the [start, end) character range of the
+;;          offending source when the error carries a location in the program.
+(define (error->jsexpr e)
+  (define locs (if (exn:srclocs? e) ((exn:srclocs-accessor e) e) '()))
+  (define loc
+    (findf (λ (l) (and (srcloc? l) (eq? (srcloc-source l) 'program)
+                       (srcloc-position l) (srcloc-span l)))
+           locs))
+  (define msg (regexp-replace #px"^program:\\d+:\\d+: " (exn-message e) ""))
+  (if loc
+      (let ([start (sub1 (srcloc-position loc))])
+        (hasheq 'error msg 'start start 'end (+ start (max 1 (srcloc-span loc)))))
+      (hasheq 'error msg)))
+
+;; check-program : string -> jsexpr
+;; Purpose: Reports the first problem with a program, if any, without running it.
+(define (check-program text)
+  (with-handlers ([exn:fail? (λ (e) (hash-set (error->jsexpr e) 'ok #f))])
+    (check-syntax-capture-error text)
+    (define-values (prog _) (parse-program text))
+    (check-well-formed prog)
+    (hasheq 'ok #t)))
 
 ;; init-program : string -> jsexpr
 ;; Purpose: Parses and checks a miniKanren program and returns its initial
@@ -116,7 +141,7 @@
 
 ;; dispatcher : request -> response
 (define (dispatcher req)
-  (with-handlers ([exn:fail? (λ (e) (json-response (hasheq 'error (exn-message e)) #:code 400))])
+  (with-handlers ([exn:fail? (λ (e) (json-response (error->jsexpr e) #:code 400))])
     (define path (string-join (map path/param-path (url-path (request-uri req))) "/"))
     (match (list (request-method req) path)
       [(list #"GET" "models")
@@ -124,6 +149,8 @@
       [(list #"POST" "init")
        (define body (request-json req))
        (json-response (init-program (hash-ref body 'text)))]
+      [(list #"POST" "check")
+       (json-response (check-program (hash-ref (request-json req) 'text)))]
       [(list #"POST" "step")
        (define body (request-json req))
        (json-response (step-program (hash-ref body 'token)

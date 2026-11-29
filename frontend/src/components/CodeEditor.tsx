@@ -2,6 +2,8 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
 import { useEffect, useMemo, useRef } from 'react';
 import { conf, language } from '../lib/minikanren-language';
+import type { CheckStatus } from '../hooks/useProgramCheck';
+import { offsetToPosition } from '../lib/source';
 import { parseTaggedText, type Segment } from '../lib/tagged';
 
 interface Props {
@@ -12,9 +14,11 @@ interface Props {
   dark: boolean;
   goalHighlight: string | null;
   onTagClick: (id: string | null) => void;
+  /** The result of checking the program while editing. */
+  check: CheckStatus | null;
 }
 
-export function CodeEditor({ value, onChange, tagged, dark, goalHighlight, onTagClick }: Props) {
+export function CodeEditor({ value, onChange, tagged, dark, goalHighlight, onTagClick, check }: Props) {
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
   const decorations = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
@@ -61,8 +65,36 @@ export function CodeEditor({ value, onChange, tagged, dark, goalHighlight, onTag
     if (segs[0]) editor.revealLineInCenterIfOutsideViewport(model.getPositionAt(segs[0].start).lineNumber);
   }, [parsed, goalHighlight]);
 
+  const problem = check?.status === 'error' ? check.problem : null;
+  const range = useMemo(() => {
+    if (!problem || problem.start === undefined || problem.end === undefined) return null;
+    const a = offsetToPosition(value, problem.start);
+    const b = offsetToPosition(value, problem.end);
+    return { startLineNumber: a.line, startColumn: a.column, endLineNumber: b.line, endColumn: b.column };
+  }, [problem, value]);
+
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    const model = editorRef.current?.getModel();
+    if (!monaco || !model) return;
+    monaco.editor.setModelMarkers(
+      model,
+      'minikanren',
+      problem && range && !parsed ? [{ ...range, message: problem.message, severity: monaco.MarkerSeverity.Error }] : [],
+    );
+  }, [problem, range, parsed]);
+
+  const jump = () => {
+    const editor = editorRef.current;
+    if (!editor || !range) return;
+    editor.setSelection(range);
+    editor.revealRangeInCenterIfOutsideViewport(range);
+    editor.focus();
+  };
+
   return (
     <div className="editor">
+      <div className="editor-body">
       <Editor
         height="100%"
         language="minikanren"
@@ -88,6 +120,21 @@ export function CodeEditor({ value, onChange, tagged, dark, goalHighlight, onTag
           renderLineHighlight: parsed ? 'none' : 'line',
         }}
       />
+      </div>
+      {!parsed && check && (
+        <div className={`editor-status ${check.status}`} role="status">
+          {check.status === 'error' ? (
+            <button onClick={jump} disabled={!range} title={range ? 'Go to the problem' : undefined}>
+              <span className="where">{range ? `${range.startLineNumber}:${range.startColumn}` : '✕'}</span>
+              <span className="message">{check.problem.message}</span>
+            </button>
+          ) : check.status === 'ok' ? (
+            <span>✓ No problems</span>
+          ) : (
+            <span>Checking…</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
