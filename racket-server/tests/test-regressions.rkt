@@ -6,7 +6,8 @@
          "../src/judgment-forms.rkt"
          "../src/transpiler.rkt"
          (prefix-in mmk: "../src/reduction-relations/reduction-relations.rkt")
-         (prefix-in dfs: "../src/reduction-relations/dfs.rkt"))
+         (prefix-in dfs: "../src/reduction-relations/dfs.rkt")
+         (prefix-in dmitry: "../src/reduction-relations/dmitry-and-dmitry.rkt"))
 
 (provide REGRESSIONS)
 
@@ -24,7 +25,36 @@
       [`(⊤ ,_) 1]
       [_ 0])))
 
+;; The query variable's value in every answer of a finished program, sorted.
+(define (walk* t s)
+  (match (term (walk ,t ,s))
+    [`(,a : ,d) `(,(walk* a s) : ,(walk* d s))]
+    [t t]))
+(define (answer-values prog)
+  (sort (map ~s (let loop ([e (car prog)])
+                  (match e
+                    [`((⊤ (state ,s ,_ ...)) + ,rest) (cons (walk* 0 s) (loop rest))]
+                    [`(⊤ (state ,s ,_ ...)) (list (walk* 0 s))]
+                    [_ '()])))
+        string<?))
+
+(define AGREEMENT-PROGRAMS
+  '(((defrel (appendo l s out)
+       (conde [(== l '()) (== s out)]
+              [(fresh (a d res) (== l (cons a d)) (== out (cons a res)) (appendo d s res))]))
+     (run* (q) (fresh (x y) (== q (cons x y)) (appendo x y '(a b c)))))
+    ((run* (q) (conde [(== q 1)] [(== q 2)] [(=/= q 3) (== q 3)] [(=/= q 3) (== q 4)])))
+    ((run* (q) (fresh (x y) (== x (list y)) (== y (list x)))))
+    ((run* (q) (conde [fail] [succeed (== q 'ok)])))))
+
 (define-test-suite REGRESSIONS
+  (test-case "µKanren, DFS and dmitry relations find the same answers"
+    (for ([src AGREEMENT-PROGRAMS])
+      (define-values (p _) (parse-prog src))
+      (define expected (answer-values (run-to-end mmk:step-once p 5000)))
+      (check-equal? (answer-values (run-to-end dfs:step-once p 5000)) expected (~s src))
+      (check-equal? (answer-values (run-to-end dmitry:step-once p 5000)) expected (~s src))))
+
   (test-case "occurs check follows bindings through the substitution"
     (check-false (term (unify 0 (1 : empty) ((1 (0 : empty))))))
     (check-false (term (unify 0 (1 : empty) ((2 (0 : empty)) (1 (2 : empty))))))

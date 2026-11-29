@@ -1,18 +1,13 @@
 #lang racket
 
 #|
-DEPRECATED
-
 CPS and defunctionalized transformation of rozenplas(?) et al. aren't tree
 to tree transformations like how we envisioned.
 Their semantics are non determinstic so we will have to make them deterministic
 and then CPS and Defunc it.
 |#
 
-(require redex redex/gui
-         redex/reduction-semantics
-         rackunit
-         redex/pict)
+(require redex/reduction-semantics)
 (check-redundancy #t)
 
 (provide dmitry-and-dmitry step-once)
@@ -42,33 +37,67 @@ and then CPS and Defunc it.
   (reduction-relation L 
                       #:domain e
 
-                      [==> ((t_1 =? t_2 o) (state sub _ _ _))
+                      [==> ((t_1 =? t_2 o) (state sub _ _ _ _))
                            (∂ () #f)
                            (where #f (unify (walk t_1 sub) (walk t_2 sub) sub))
                            "UnifyFail"]
 
-                      [==> ((t_1 =? t_2 o) (state sub c trail o_1))
+                      [==> ((t_1 =? t_2 o) (state sub dis c trail o_1))
                            (∂ (⊤ σ) σ)
                            (where sub_1 (unify (walk t_1 sub) (walk t_2 sub) sub))
-                           (where σ (state sub_1 c (,@(term trail) (t_1 =? t_2 o)) o_1))
+                           (where #f (invalid? sub_1 dis))
+                           (where σ (state sub_1 dis c (,@(term trail) (t_1 =? t_2 o)) o_1))
                            "UnifySuccess"]
+
+                      [==> ((t_1 =? t_2 o) (state sub dis c trail o_1))
+                           (∂ () #f)
+                           (where sub_1 (unify (walk t_1 sub) (walk t_2 sub) sub))
+                           (where #t (invalid? sub_1 dis))
+                           "UnifyDisequalityViolated"]
+
+                      [==> ((t_1 != t_2 o) (state sub dis c trail o_1))
+                           (∂ (⊤ σ) σ)
+                           (where dis_1 ((t_1 t_2) ,@(term dis)))
+                           (where #f (invalid? sub dis_1))
+                           (where σ (state sub dis_1 c trail o_1))
+                           "DisequalitySuccess"]
+
+                      [==> ((t_1 != t_2 o) (state sub dis c trail o_1))
+                           (∂ () #f)
+                           (where dis_1 ((t_1 t_2) ,@(term dis)))
+                           (where #t (invalid? sub dis_1))
+                           "DisequalityFail"]
 
                       [==> (⊥ σ)
                            (∂ () #f)
                            "Fail"]
 
-                      [==> ((g_1 ∨ g_2 _) (state sub c trail o))
-                           (∂ ((g_1 (state sub c trail o)) <-+ (g_2 (state sub c trail ,(symbol->string (gensym))))) #f)
+                      [==> ((g_1 ∨ g_2 _) (state sub dis c trail o))
+                           (∂ ((g_1 (state sub dis c trail o)) <-+ (g_2 (state sub dis c trail ,(symbol->string (gensym))))) #f)
                            "Disj"]
 
                       [==> ((g_1 ∧ g_2 _) σ)
                            (∂ ((g_1 σ) × g_2) #f)
                            "Conj"]
 
-                      [==> ((∃ (x) g _) (state sub c trail o))
-                           (∂ ((substitute g ,@(term (fresh-sub c x))) (state sub ,(+ 1 (term c)) trail o)) #f)
+                      [==> ((∃ (x ...) g _) (state sub dis c trail o))
+                           (∂ ((substitute g ,@(term (fresh-sub c x ...))) (state sub dis (bump c (x ...)) trail o)) #f)
                            "Fresh"]
 
+
+                      ;; `succeed` is punned with an answer, so a bare (⊤ σ) in an active
+                      ;; position behaves like the finished (∂ (⊤ σ) σ)
+                      [==> ((⊤ σ) <-+ s)
+                           (∂ s σ)
+                           "DisjSucceedLeft"]
+
+                      [==> (s +-> (⊤ σ))
+                           (∂ s σ)
+                           "DisjSucceedRight"]
+
+                      [==> ((⊤ σ) × g)
+                           (∂ (g σ) #f)
+                           "ConjSucceed"]
 
                       [==> ((∂ () #f) <-+ s)
                            (∂ s #f)
@@ -105,7 +134,7 @@ and then CPS and Defunc it.
                            "DisjStepRight"]
 
                       [==> ((∂ s_1 σ) <-+ s_2)
-                           (∂ (s_1 +-> σ) sub)
+                           (∂ (s_1 +-> s_2) σ)
                            (where #f ,(redex-match? L (⊤ σ) (term s_1)))
                            "DisjStepAnsLeft"]
 
