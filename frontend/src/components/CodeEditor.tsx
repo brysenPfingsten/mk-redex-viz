@@ -46,13 +46,16 @@ export function CodeEditor({ value, onChange, tagged, dark, goalHighlight, onTag
     if (!editor || !monaco || !model || !decorations.current) return;
     const segs = parsed && goalHighlight ? parsed.segments.filter((s) => s.id === goalHighlight) : [];
     decorations.current.set(
-      segs.map((s) => {
+      segs.flatMap((s) => {
         const a = model.getPositionAt(s.start);
         const b = model.getPositionAt(s.end);
-        return {
-          range: new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column),
-          options: { inlineClassName: 'selected-tag-deco' },
-        };
+        const lines = [];
+        for (let ln = a.lineNumber; ln <= b.lineNumber; ln++) {
+          const from = ln === a.lineNumber ? a.column : model.getLineFirstNonWhitespaceColumn(ln);
+          const to = ln === b.lineNumber ? b.column : model.getLineLastNonWhitespaceColumn(ln);
+          if (from > 0 && to > from) lines.push({ range: new monaco.Range(ln, from, ln, to), options: { className: 'selected-tag-deco' } });
+        }
+        return lines;
       }),
     );
     if (segs[0]) editor.revealLineInCenterIfOutsideViewport(model.getPositionAt(segs[0].start).lineNumber);
