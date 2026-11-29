@@ -185,14 +185,31 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
       const svg = svgRef.current!;
       const zoom = zoomRef.current!;
       if (focus.length && zoom) {
-        const cx = d3.mean(focus, (d) => d.x)!;
-        const cy = d3.mean(focus, (d) => d.y)!;
         const cur = d3.zoomTransform(svg);
         const { width, height } = svg.getBoundingClientRect();
-        const [sx, sy] = cur.apply([cx, cy]);
-        const margin = 80;
-        if (sx < margin || sx > width - margin || sy < margin || sy > height - margin) {
-          d3.select(svg).transition().duration(Math.max(animMs, 200)).call(zoom.translateTo, cx, cy);
+        const [left, top] = cur.apply([
+          d3.min(focus, (d) => d.x - sizeOf(d.data).w / 2)!,
+          d3.min(focus, (d) => d.y - sizeOf(d.data).h / 2)!,
+        ]);
+        const [right, bottom] = cur.apply([
+          d3.max(focus, (d) => d.x + sizeOf(d.data).w / 2)!,
+          d3.max(focus, (d) => d.y + sizeOf(d.data).h / 2)!,
+        ]);
+        const [rootX, rootY] = cur.apply([focus[0].x, focus[0].y]);
+        const shift = (lo: number, hi: number, anchor: number, size: number) => {
+          const margin = 40;
+          if (hi - lo > size - 2 * margin) return size / 2 - anchor;
+          if (lo < margin) return margin - lo;
+          if (hi > size - margin) return size - margin - hi;
+          return 0;
+        };
+        const dx = shift(left, right, rootX, width);
+        const dy = shift(top, bottom, rootY, height);
+        if (dx || dy) {
+          d3.select(svg)
+            .transition()
+            .duration(Math.max(animMs, 200))
+            .call(zoom.translateBy, dx / cur.k, dy / cur.k);
         }
       }
     }

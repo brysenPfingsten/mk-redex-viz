@@ -62,6 +62,13 @@ describe('applyPatches', () => {
     expect(changed.has(nodeId(repl))).toBe(true);
   });
 
+  it('keeps the identity of a subtree promoted by pruning its parent', () => {
+    const survivor = tree.children![1];
+    const promoted: TreeNode = { type: 'Conjunction', children: [leaf('u2'), leaf('u3')] };
+    const { tree: t2 } = applyPatches(tree, [{ path: [], node: promoted }]);
+    expect(nodeId(t2)).toBe(nodeId(survivor));
+  });
+
   it('keeps identities of rebuilt ancestors and of moved nodes', () => {
     const moved: TreeNode = { type: 'Conjunction', children: [leaf('u3'), leaf('u2')] };
     const { tree: t2 } = applyPatches(tree, [{ path: [1], node: moved }]);

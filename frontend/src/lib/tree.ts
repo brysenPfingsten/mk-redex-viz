@@ -30,14 +30,16 @@ function descendants(node: TreeNode, out: TreeNode[] = []): TreeNode[] {
  * Returns the ids that are genuinely new.
  */
 function inheritIds(old: TreeNode, replacement: TreeNode, fresh: Set<number>) {
-  if (old.type === replacement.type) ids.set(replacement, nodeId(old));
-  fresh.add(nodeId(replacement));
-
   const pool = new Map<string, TreeNode[]>();
   for (const d of descendants(old)) {
     const k = nodeKey(d);
     pool.set(k, [...(pool.get(k) ?? []), d]);
   }
+
+  const self = old.type === replacement.type ? old : pool.get(nodeKey(replacement))?.shift();
+  if (self) ids.set(replacement, nodeId(self));
+  fresh.add(nodeId(replacement));
+
   for (const d of descendants(replacement)) {
     const match = pool.get(nodeKey(d))?.shift();
     if (match) ids.set(d, nodeId(match));
