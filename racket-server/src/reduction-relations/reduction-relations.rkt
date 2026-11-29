@@ -34,59 +34,59 @@
                            ()
                            "Fail"]
 
-                      [==> ((g_1 ∨ g_2 _) (state sub dis c trail o))
-                           ((g_1 (state sub dis c trail o)) <-+ (g_2 (state sub dis c trail ,(symbol->string (gensym)))))
+                      [==> ((g_1 ∨ g_2 o_g) (state sub dis c trail o))
+                           ((g_1 (state sub dis c trail o)) <-+ (g_2 (state sub dis c trail ,(symbol->string (gensym)))) o_g)
                            "Distribute State Over Disjunction"]
 
-                      [==> ((g_1 ∧ g_2 _) σ)
-                           ((g_1 σ) × g_2)
+                      [==> ((g_1 ∧ g_2 o) σ)
+                           ((g_1 σ) × g_2 o)
                            "Distribute State Over Conjunction"]
 
-                      [==> (((⊤ σ) <-+ s) × g)
-                           (((⊤ σ) × g) <-+ (s × g))
+                      [==> (((⊤ σ) <-+ s o_d) × g o_c)
+                           (((⊤ σ) × g o_c) <-+ (s × g o_c) o_d)
                            "Distribute Left Disjunction Answer Over Conjunction"]
 
-                      [==> ((s +-> (⊤ σ)) × g)
-                           ((s × g) +-> ((⊤ σ) × g))
+                      [==> ((s +-> (⊤ σ) o_d) × g o_c)
+                           ((s × g o_c) +-> ((⊤ σ) × g o_c) o_d)
                            "Distribute Right Disjunction Answer Over Conjunction"]
 
-                      [==> (s_2 +-> ((⊤ σ) <-+ s))
-                           ((⊤ σ) <-+ (s_2 +-> s))
+                      [==> (s_2 +-> ((⊤ σ) <-+ s o_1) o_2)
+                           ((⊤ σ) <-+ (s_2 +-> s o_2) o_1)
                            "Reassociate Right-Left Disjunction"]
 
-                      [==> (s_2 +-> (s +-> (⊤ σ)))
-                           ((s_2 +-> s) +-> (⊤ σ))
+                      [==> (s_2 +-> (s +-> (⊤ σ) o_1) o_2)
+                           ((s_2 +-> s o_2) +-> (⊤ σ) o_1)
                            "Reassociate Right-Right Disjunction"]
 
-                      [==> (((⊤ σ) <-+ s) <-+ s_2)
-                           ((⊤ σ) <-+ (s <-+ s_2))
+                      [==> (((⊤ σ) <-+ s o_1) <-+ s_2 o_2)
+                           ((⊤ σ) <-+ (s <-+ s_2 o_2) o_1)
                            "Reassociate Left-Left Disjunction"]
 
-                      [==> ((s +-> (⊤ σ)) <-+ s_2)
-                           ((s <-+ s_2) +-> (⊤ σ))
+                      [==> ((s +-> (⊤ σ) o_1) <-+ s_2 o_2)
+                           ((s <-+ s_2 o_2) +-> (⊤ σ) o_1)
                            "Reassociate Left-Right Disjunction"]
 
-                      [==> ((⊤ σ) × g)
+                      [==> ((⊤ σ) × g _)
                            (g σ)
                            "Bring Success State To Second Conjunct"]
 
-                      [==> (() × g)
+                      [==> (() × g _)
                            ()
                            "Prune Failed Conjuncts"]
 
-                      [==> (() <-+ s)
+                      [==> (() <-+ s _)
                            s
                            "Prune Left Disjunction Failure"]
 
-                      [==> (s +-> ())
+                      [==> (s +-> () _)
                            s
                            "Prune Right Disjunction Failure"]
 
-                      [--> (in-hole Ev ((⊤ σ) <-+ s))
+                      [--> (in-hole Ev ((⊤ σ) <-+ s _))
                            (in-hole Ev ((⊤ σ) + s))
                            "Promote Left Answer"]
 
-                      [--> (in-hole Ev (s +-> (⊤ σ)))
+                      [--> (in-hole Ev (s +-> (⊤ σ) _))
                            (in-hole Ev ((⊤ σ) + s))
                            "Promote Right Answer"]
 
@@ -128,16 +128,16 @@
                            (where #t (invalid? sub dis_1))
                            "Disequality Violated"]
 
-                      [==> ((delay s) × g)
-                           (delay (s × g))
+                      [==> ((delay s) × g o)
+                           (delay (s × g o))
                            "Propagate Delay Through Conjunction"]
 
-                      [==> ((delay s_1) <-+ s_2)
-                           (delay (s_1 +-> s_2))
+                      [==> ((delay s_1) <-+ s_2 o)
+                           (delay (s_1 +-> s_2 o))
                            "Propagate Delay Through Left Disjunction And Flip"]
 
-                      [==> (s_2 +-> (delay s_1))
-                           (delay (s_2 <-+ s_1))
+                      [==> (s_2 +-> (delay s_1) o)
+                           (delay (s_2 <-+ s_1 o))
                            "Propagate Delay Through Right Disjunction And Flip"]
 
                       with [(--> (in-hole Ex a) (in-hole Ex b))

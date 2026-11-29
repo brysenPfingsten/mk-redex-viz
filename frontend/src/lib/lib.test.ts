@@ -53,7 +53,7 @@ describe('walkStar', () => {
 
 describe('applyPatches', () => {
   const leaf = (id: string): TreeNode => ({ type: 'Unify', id, left: sym('x'), right: sym('y') });
-  const tree: TreeNode = { type: '<-+', children: [leaf('u1'), { type: 'Conjunction', children: [leaf('u2'), leaf('u3')] }] };
+  const tree: TreeNode = { type: '<-+', id: 'd', children: [leaf('u1'), { type: 'Conjunction', id: 'c', children: [leaf('u2'), leaf('u3')] }] };
 
   it('replaces the subtree at a path and shares the rest', () => {
     const repl = leaf('u9');
@@ -67,13 +67,13 @@ describe('applyPatches', () => {
 
   it('keeps the identity of a subtree promoted by pruning its parent', () => {
     const survivor = tree.children![1];
-    const promoted: TreeNode = { type: 'Conjunction', children: [leaf('u2'), leaf('u3')] };
+    const promoted: TreeNode = { type: 'Conjunction', id: 'c', children: [leaf('u2'), leaf('u3')] };
     const { tree: t2 } = applyPatches(tree, [{ path: [], node: promoted }]);
     expect(nodeId(t2)).toBe(nodeId(survivor));
   });
 
   it('keeps identities of rebuilt ancestors and of moved nodes', () => {
-    const moved: TreeNode = { type: 'Conjunction', children: [leaf('u3'), leaf('u2')] };
+    const moved: TreeNode = { type: 'Conjunction', id: 'c', children: [leaf('u3'), leaf('u2')] };
     const { tree: t2 } = applyPatches(tree, [{ path: [1], node: moved }]);
     expect(nodeId(t2)).toBe(nodeId(tree));
     expect(nodeId(t2.children![1])).toBe(nodeId(tree.children![1]));
@@ -105,7 +105,7 @@ describe('tree helpers', () => {
 
   it('follows the active disjunct', () => {
     const goal: TreeNode = { type: 'Unify', id: 'u', left: sym('a'), right: sym('b'), state: state('s') };
-    const t: TreeNode = { type: '+->', children: [{ type: 'Empty' }, goal] };
+    const t: TreeNode = { type: '+->', id: 'd', children: [{ type: 'Empty' }, goal] };
     expect(activePath(t).get(goal)).toBe('disj');
   });
 });
@@ -132,7 +132,7 @@ describe('node identity across rewrites', () => {
     const g1 = unify('u1', 0);
     const g2 = unify('u2', 0);
     const old: TreeNode = { type: 'Goal-Disj', id: 'd0', state: st('s'), children: [g1, g2] };
-    const next: TreeNode = { type: '<-+', children: [unify('u1', 0, 's'), unify('u2', 0, 'g7')] };
+    const next: TreeNode = { type: '<-+', id: 'd', children: [unify('u1', 0, 's'), unify('u2', 0, 'g7')] };
     const { changed } = rewrite(old, next);
     expect(nodeId(next)).toBe(nodeId(old));
     expect(nodeId(next.children![0])).toBe(nodeId(g1));
@@ -144,8 +144,8 @@ describe('node identity across rewrites', () => {
     const a = unify('u1', 1, 's');
     const b = unify('u2', 2, 's');
     const delay: TreeNode = { type: 'Delay', children: [a] };
-    const old: TreeNode = { type: '<-+', children: [delay, b] };
-    const next: TreeNode = { type: 'Delay', children: [{ type: '+->', children: [unify('u1', 1, 's'), unify('u2', 2, 's')] }] };
+    const old: TreeNode = { type: '<-+', id: 'd', children: [delay, b] };
+    const next: TreeNode = { type: 'Delay', children: [{ type: '+->', id: 'd', children: [unify('u1', 1, 's'), unify('u2', 2, 's')] }] };
     const { changed } = rewrite(old, next);
     expect(nodeId(next)).toBe(nodeId(delay));
     expect(nodeId(next.children![0])).toBe(nodeId(old));
@@ -156,11 +156,11 @@ describe('node identity across rewrites', () => {
 
   it('reassociating disjunctions moves the inner one to the right', () => {
     const ans: TreeNode = { type: 'Succeed', state: st('s1') };
-    const inner: TreeNode = { type: '<-+', children: [ans, unify('u1', 1, 's2')] };
-    const old: TreeNode = { type: '<-+', children: [inner, unify('u2', 2, 's3')] };
+    const inner: TreeNode = { type: '<-+', id: 'd', children: [ans, unify('u1', 1, 's2')] };
+    const old: TreeNode = { type: '<-+', id: 'd', children: [inner, unify('u2', 2, 's3')] };
     const next: TreeNode = {
-      type: '<-+',
-      children: [{ type: 'Succeed', state: st('s1') }, { type: '<-+', children: [unify('u1', 1, 's2'), unify('u2', 2, 's3')] }],
+      type: '<-+', id: 'd',
+      children: [{ type: 'Succeed', state: st('s1') }, { type: '<-+', id: 'd', children: [unify('u1', 1, 's2'), unify('u2', 2, 's3')] }],
     };
     rewrite(old, next);
     expect(nodeId(next)).toBe(nodeId(old));
@@ -170,12 +170,12 @@ describe('node identity across rewrites', () => {
 
   it('a duplicated goal keeps its identity once and the copy comes from it', () => {
     const g = unify('u5', 5);
-    const old: TreeNode = { type: 'Conjunction', children: [{ type: '<-+', children: [{ type: 'Succeed', state: st('s') }, unify('u1', 1, 't')] }, g] };
+    const old: TreeNode = { type: 'Conjunction', id: 'c', children: [{ type: '<-+', id: 'd', children: [{ type: 'Succeed', state: st('s') }, unify('u1', 1, 't')] }, g] };
     const next: TreeNode = {
-      type: '<-+',
+      type: '<-+', id: 'd',
       children: [
-        { type: 'Conjunction', children: [{ type: 'Succeed', state: st('s') }, unify('u5', 5)] },
-        { type: 'Conjunction', children: [unify('u1', 1, 't'), unify('u5', 5)] },
+        { type: 'Conjunction', id: 'c', children: [{ type: 'Succeed', state: st('s') }, unify('u5', 5)] },
+        { type: 'Conjunction', id: 'c', children: [unify('u1', 1, 't'), unify('u5', 5)] },
       ],
     };
     rewrite(old, next);
@@ -189,8 +189,8 @@ describe('node identity across rewrites', () => {
   it('tells apart unfoldings of the same source goal by their terms', () => {
     const shallow = unify('u9', 3);
     const deep = unify('u9', 6);
-    const old: TreeNode = { type: 'Conjunction', children: [{ type: 'Conjunction', children: [shallow, unify('u1', 1)] }, deep] };
-    const next: TreeNode = { type: 'Conjunction', children: [unify('u9', 6), unify('u7', 7)] };
+    const old: TreeNode = { type: 'Conjunction', id: 'c', children: [{ type: 'Conjunction', id: 'c', children: [shallow, unify('u1', 1)] }, deep] };
+    const next: TreeNode = { type: 'Conjunction', id: 'c', children: [unify('u9', 6), unify('u7', 7)] };
     rewrite(old, next);
     expect(nodeId(next.children![0])).toBe(nodeId(deep));
   });
@@ -201,6 +201,8 @@ describe('sourceId', () => {
     const call: TreeNode = { type: 'Rel-Call', id: 'r4', rel: 'appendo', args: [] };
     expect(sourceId({ type: 'Proceed', goal: call })).toBe('r4');
     expect(sourceId(call)).toBe('r4');
+    expect(sourceId({ type: '<-+', id: 'd0', children: [] })).toBe('d0');
+    expect(sourceId({ type: 'Conjunction', id: 'c2', children: [] })).toBe('c2');
     expect(sourceId({ type: 'Empty' })).toBe(null);
   });
 });

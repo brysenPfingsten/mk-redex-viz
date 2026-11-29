@@ -56,7 +56,26 @@ EOF
           [(cons c _) (stream-types c)]
           ['() '()])))
 
+;; tree-nodes : jsexpr -> (listof jsexpr)
+(define (tree-nodes t)
+  (cons t (append-map tree-nodes (hash-ref t 'children '()))))
+
 (define-test-suite APP
+  (test-case "search-tree disjunctions and conjunctions carry their source goal's id"
+    (for* ([m models] [src (cons FISH PROGRAMS)])
+      (define init (wire (init-program src)))
+      (define seen
+        (let loop ([token (hash-ref init 'token)] [acc '()])
+          (define r (wire (step-program token (model-id m) 500)))
+          (define nodes (for*/list ([s (hash-ref r 'steps)] [p (hash-ref s 'patches)]
+                                    [n (tree-nodes (hash-ref p 'node))]
+                                    #:when (member (hash-ref n 'type) '("<-+" "+->" "Conjunction")))
+                          n))
+          (if (hash-ref r 'done) (append nodes acc) (loop (hash-ref r 'token) (append nodes acc)))))
+      (check-false (null? seen) (format "~a: no tree nodes seen" (model-id m)))
+      (for ([n seen])
+        (check-regexp-match #rx"^[cd][0-9]+$" (hash-ref n 'id "") (format "~a ~a" (model-id m) (hash-ref n 'type))))))
+
   (test-case "numbers are sent as Racket prints them"
     (define t (final-tree "(run* (q) (== q '(-1/2 2.5 1+2i 123456789012345678901234567890)))" "microKanren"))
     (define items (hash-ref (hash-ref (hash-ref (hash-ref t 'state) 'answer) 'value) 'items))

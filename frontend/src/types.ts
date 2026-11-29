@@ -40,7 +40,8 @@ interface NodeBase {
 
 export type TreeNode = NodeBase &
   (
-    | { type: 'Empty' | 'Succeed' | 'Fail' | 'Answer' | 'Delay' | '<-+' | '+->' | 'Conjunction' }
+    | { type: 'Empty' | 'Succeed' | 'Fail' | 'Answer' | 'Delay' }
+    | { type: '<-+' | '+->' | 'Conjunction'; /** The source goal this node came from. */ id: string }
     | { type: 'Unify' | 'Disequality'; id: string; left: Term; right: Term }
     | { type: 'Rel-Call'; id: string; rel: string; args: Term[] }
     | { type: 'Goal-Disj' | 'Goal-Conj'; id: string }

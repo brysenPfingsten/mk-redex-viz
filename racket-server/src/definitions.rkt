@@ -34,10 +34,10 @@
   [s ()                         ; Empty Tree / Failure
      (g σ)                      ; Goal-State
      (∂ s maybe-state)          ; Partially Evaluated Tree
-     (s +-> s)                  ; Right Disjunciton
-     (s <-+ s)                  ; Left Disjunction
+     (s +-> s o)                ; Right Disjunction w/ source tag
+     (s <-+ s o)                ; Left Disjunction w/ source tag
      ((⊤ σ) + s)                ; Answer Stream
-     (s × g)                    ; Conjunction
+     (s × g o)                  ; Conjunction w/ source tag
      (proceed ((r t ... o) σ))  ; Proceed
      (delay s)]                 ; Delay
 
@@ -94,9 +94,9 @@
 
   ; Search Tree
   [Es hole
-      (Es <-+ s)
-      (s +-> Es)
-      (Es × g)]
+      (Es <-+ s o)
+      (s +-> Es o)
+      (Es × g o)]
 
   ;; Prog to first tree w/o sub-tree
   [Ex (in-hole Ev (in-hole Es hole))]

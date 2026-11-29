@@ -70,12 +70,12 @@ and then CPS and Defunc it.
                            (∂ () #f)
                            "Fail"]
 
-                      [==> ((g_1 ∨ g_2 _) (state sub dis c trail o))
-                           (∂ ((g_1 (state sub dis c trail o)) <-+ (g_2 (state sub dis c trail ,(symbol->string (gensym))))) #f)
+                      [==> ((g_1 ∨ g_2 o_g) (state sub dis c trail o))
+                           (∂ ((g_1 (state sub dis c trail o)) <-+ (g_2 (state sub dis c trail ,(symbol->string (gensym)))) o_g) #f)
                            "Disj"]
 
-                      [==> ((g_1 ∧ g_2 _) σ)
-                           (∂ ((g_1 σ) × g_2) #f)
+                      [==> ((g_1 ∧ g_2 o) σ)
+                           (∂ ((g_1 σ) × g_2 o) #f)
                            "Conj"]
 
                       [==> ((∃ (x ...) g _) (state sub dis c trail o))
@@ -83,69 +83,69 @@ and then CPS and Defunc it.
                            "Fresh"]
 
 
-                      [==> ((⊤ σ) <-+ s)
+                      [==> ((⊤ σ) <-+ s _)
                            (∂ s σ)
                            "DisjSucceedLeft"]
 
-                      [==> (s +-> (⊤ σ))
+                      [==> (s +-> (⊤ σ) _)
                            (∂ s σ)
                            "DisjSucceedRight"]
 
-                      [==> ((⊤ σ) × g)
+                      [==> ((⊤ σ) × g _)
                            (∂ (g σ) #f)
                            "ConjSucceed"]
 
-                      [==> ((∂ () #f) <-+ s)
+                      [==> ((∂ () #f) <-+ s _)
                            (∂ s #f)
                            "DisjStopLeft"]
                       
-                      [==> (s +-> (∂ () #f))
+                      [==> (s +-> (∂ () #f) _)
                            (∂ s #f)
                            "DisjStopRight"]
 
-                      [==> ((∂ (⊤ σ) σ) <-+ s)
+                      [==> ((∂ (⊤ σ) σ) <-+ s _)
                            (∂ s σ)
                            "DisjStopAnsLeft"]
 
-                      [==> (s +-> (∂ (⊤ σ) σ))
+                      [==> (s +-> (∂ (⊤ σ) σ) _)
                            (∂ s σ)
                            "DisjStopAnsRight"]
 
-                      [==> ((∂ () #f) × g)
+                      [==> ((∂ () #f) × g _)
                            (∂ () #f)
                            "ConjStop"]
 
-                      [==> ((∂ (⊤ σ) σ) × g)
+                      [==> ((∂ (⊤ σ) σ) × g _)
                            (∂ (g σ) #f)
                            "ConjStopAns"]
                       
-                      [==> ((∂ s_1 #f) <-+ s_2) 
-                           (∂ (s_1 +-> s_2) #f)
+                      [==> ((∂ s_1 #f) <-+ s_2 o)
+                           (∂ (s_1 +-> s_2 o) #f)
                            (where #f ,(redex-match? L () (term s_1)))
                            "DisjStepLeft"]
 
-                      [==> (s_1 +-> (∂ s_2 #f))
-                           (∂ (s_1 <-+ s_2) #f)
+                      [==> (s_1 +-> (∂ s_2 #f) o)
+                           (∂ (s_1 <-+ s_2 o) #f)
                            (where #f ,(redex-match? L () (term s_2)))
                            "DisjStepRight"]
 
-                      [==> ((∂ s_1 σ) <-+ s_2)
-                           (∂ (s_1 +-> s_2) σ)
+                      [==> ((∂ s_1 σ) <-+ s_2 o)
+                           (∂ (s_1 +-> s_2 o) σ)
                            (where #f ,(redex-match? L (⊤ σ) (term s_1)))
                            "DisjStepAnsLeft"]
 
-                      [==> (s_1 +-> (∂ s_2 σ))
-                           (∂ (s_1 <-+ s_2) σ)
+                      [==> (s_1 +-> (∂ s_2 σ) o)
+                           (∂ (s_1 <-+ s_2 o) σ)
                            (where #f ,(redex-match? L (⊤ σ) (term s_2)))
                            "DisjStepAnsRight"]
 
-                      [==> ((∂ s #f) × g)
-                           (∂ (s × g) #f)
+                      [==> ((∂ s #f) × g o)
+                           (∂ (s × g o) #f)
                            (where #f ,(redex-match? L () (term s)))
                            "ConjStep"]
 
-                      [==> ((∂ s σ) × g)
-                           (∂ ((g σ) <-+ (s × g)) #f)
+                      [==> ((∂ s σ) × g o)
+                           (∂ ((g σ) <-+ (s × g o) o) #f)
                            (where #f ,(redex-match? L (⊤ σ) (term s)))
                            "ConjStepAns"]
 

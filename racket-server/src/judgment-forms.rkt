@@ -162,12 +162,12 @@
   [(closed-tree? s_1 ((r (x ...)) ...))
    (closed-tree? s_2 ((r (x ...)) ...))
    -------------------"left disj closed"
-   (closed-tree? (s_1 <-+ s_2) ((r (x ...)) ...))]
+   (closed-tree? (s_1 <-+ s_2 _) ((r (x ...)) ...))]
 
   [(closed-tree? s_1 ((r (x ...)) ...))
    (closed-tree? s_2 ((r (x ...)) ...))
    -------------------"right disj closed"
-   (closed-tree? (s_1 +-> s_2) ((r (x ...)) ...))]
+   (closed-tree? (s_1 +-> s_2 _) ((r (x ...)) ...))]
 
   [(closed-sub? sub c)
    (closed-trail? trail c)
@@ -178,7 +178,7 @@
   [(closed-tree? s ((r (x ...)) ...))
    (closed-goal? g ((r (x ...)) ...) () 0)
    -------------------"conj closed"
-   (closed-tree? (s × g) ((r (x ...)) ...))]
+   (closed-tree? (s × g _) ((r (x ...)) ...))]
 
   [(closed-tree? s ((r (x ...)) ...))
    -------------------"delay closed"

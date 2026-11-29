@@ -18,7 +18,7 @@
                             ((r_0 (x_0 ...) g_0) ... (r_1 (x_1 ...) g_1) (r_2 (x_2 ...) g_2) ...))
                            "Invoke Relation Call"]
 
-                      [--> ((in-hole Ev ((⊤ σ) <-+ s)) Γ)
+                      [--> ((in-hole Ev ((⊤ σ) <-+ s _)) Γ)
                         ((in-hole Ev ((⊤ σ) + s)) Γ)
                         "Promote Answer"]
 
@@ -34,31 +34,31 @@
                            ()
                            "Fail"]
 
-                      [==> ((g_1 ∨ g_2 _) (state sub dis c trail o))
-                           ((g_1 (state sub dis c trail o)) <-+ (g_2 (state sub dis c trail ,(symbol->string (gensym)))))
+                      [==> ((g_1 ∨ g_2 o_g) (state sub dis c trail o))
+                           ((g_1 (state sub dis c trail o)) <-+ (g_2 (state sub dis c trail ,(symbol->string (gensym)))) o_g)
                            "Distribute State Over Disjunction"]
 
-                      [==> ((g_1 ∧ g_2 _) σ)
-                           ((g_1 σ) × g_2)
+                      [==> ((g_1 ∧ g_2 o) σ)
+                           ((g_1 σ) × g_2 o)
                            "Distribute State Over Conjunction"]
 
-                      [==> (((⊤ σ) <-+ s) × g)
-                           (((⊤ σ) × g) <-+ (s × g))
+                      [==> (((⊤ σ) <-+ s o_d) × g o_c)
+                           (((⊤ σ) × g o_c) <-+ (s × g o_c) o_d)
                            "Distribute Disjunction Answer Over Conjunction"]
 
-                      [==> (((⊤ σ) <-+ s) <-+ s_2)
-                           ((⊤ σ) <-+ (s <-+ s_2))
+                      [==> (((⊤ σ) <-+ s o_1) <-+ s_2 o_2)
+                           ((⊤ σ) <-+ (s <-+ s_2 o_2) o_1)
                            "Reassociate Disjunctions"]
 
-                      [==> ((⊤ σ) × g)
+                      [==> ((⊤ σ) × g _)
                            (g σ)
                            "Bring Success State To Second Conjunct"]
 
-                      [==> (() × g)
+                      [==> (() × g _)
                            ()
                            "Prune Failed Conjuncts"]
 
-                      [==> (() <-+ s)
+                      [==> (() <-+ s _)
                            s
                            "Prune Disjunction Failure"]
 

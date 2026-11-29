@@ -48,9 +48,9 @@
       [(list 'proceed (list goal σ))
        (with-state (hasheq 'type "Proceed" 'goal (goal->json goal)) σ)]
       [(list 'delay s) (hasheq 'type "Delay" 'children (list (encode s)))]
-      [(list s1 '<-+ s2) (hasheq 'type "<-+" 'children (list (encode s1) (encode s2)))]
-      [(list s1 '+-> s2) (hasheq 'type "+->" 'children (list (encode s1) (encode s2)))]
-      [(list s '× g) (hasheq 'type "Conjunction" 'children (list (encode s) (goal->json g)))]
+      [(list s1 '<-+ s2 o) (hasheq 'type "<-+" 'id o 'children (list (encode s1) (encode s2)))]
+      [(list s1 '+-> s2 o) (hasheq 'type "+->" 'id o 'children (list (encode s1) (encode s2)))]
+      [(list s '× g o) (hasheq 'type "Conjunction" 'id o 'children (list (encode s) (goal->json g)))]
       [(list g (and σ (list 'state _ ...))) (with-state (goal->json g) σ)]))
 
   encode-stream)

@@ -8,8 +8,8 @@ const st = { id: 's', sub: [], dis: [], trail: [], answer: { value: { k: 'nil' a
 
 const LEGEND: [TreeNode, string][] = [
   [{ type: 'Unify', id: 'u', left: { k: 'pvar', v: 'x' }, right: { k: 'sym', v: 'cat' }, state: st }, 'Goal paired with a state (to be reduced)'],
-  [{ type: '<-+' }, 'Disjunction; arrow points at the side being searched'],
-  [{ type: 'Conjunction' }, 'Search tree conjoined with a pending goal'],
+  [{ type: '<-+', id: 'd' }, 'Disjunction; arrow points at the side being searched'],
+  [{ type: 'Conjunction', id: 'c' }, 'Search tree conjoined with a pending goal'],
   [{ type: 'Goal-Disj', id: 'd' }, 'conde clauses not yet distributed'],
   [{ type: 'Goal-Conj', id: 'c' }, 'Goals in sequence'],
   [{ type: 'Delay' }, 'Delayed relation call (interleaving)'],
