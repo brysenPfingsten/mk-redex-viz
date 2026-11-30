@@ -3,6 +3,9 @@ services:
     image: racket-server
     build:
       context: ./racket-server
+    command: sh -c "tar -C /src --exclude=compiled -cf - . | tar -xf - && raco make app.rkt && racket app.rkt"
+    volumes:
+      - ./racket-server/src:/src:ro
     networks:
       - app-network
 
