@@ -84,22 +84,6 @@ case to `make-encoder` in `encode.rkt` and a node type in
 
 ## Apple Silicon
 
-The Docker images expect an amd64 platform, so arm64 machines run them under
-emulation. The build is known to work under QEMU but not Rosetta, which fails
-with:
-
-```
-Error: error reading from ~a
-("petite")
-Aborted
-```
-
-You can reproduce it with:
-
-```sh
-docker run -it --platform linux/amd64 racket/racket:latest sh -c "uname -m; racket"
-```
-
-To fix it, open Docker.app and under Settings > General > Virtual Machine
-Options, uncheck `Use Rosetta for x86_64/amd64 emulation on Apple Silicon` and
-select QEMU as the VMM.
+The server image installs the Racket build for the machine it is built on, so
+it runs natively on arm64 Macs without emulation. If an older image built under
+emulation is still around, rebuild with `--build`.
