@@ -2,6 +2,7 @@ import * as d3 from 'd3';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { hiddenStats, subtreeHas } from '../lib/collapse';
 import { drawNode, drawPulse, nodeSize, textWidth } from '../lib/drawNode';
+import { treeSvg } from '../lib/exportSvg';
 import { nodeLabel } from '../lib/labels';
 import { truncateTokens } from '../lib/terms';
 import { activePath, callGoal, callOf, isWithin, nodeId, originOf, sourceId } from '../lib/tree';
@@ -49,6 +50,8 @@ function drawFold(
 
 export interface TreeViewHandle {
   fit(): void;
+  /** The tree as a standalone SVG document. */
+  exportSvg(): string | null;
 }
 
 interface Props {
@@ -112,7 +115,16 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(
 
   const fitRef = useRef(fit);
   fitRef.current = fit;
-  useImperativeHandle(ref, () => ({ fit: () => fitRef.current() }));
+  useImperativeHandle(ref, () => ({
+    fit: () => fitRef.current(),
+    exportSvg: () => {
+      const svg = svgRef.current;
+      const content = viewportRef.current;
+      if (!svg || !content) return null;
+      const bg = getComputedStyle(svg.parentElement ?? svg).backgroundColor;
+      return treeSvg(content, bounds.current, bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : getComputedStyle(document.body).backgroundColor);
+    },
+  }));
 
   useEffect(() => {
     const svg = d3.select(svgRef.current!);

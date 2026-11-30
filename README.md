@@ -23,6 +23,8 @@ through a program's search tree one reduction at a time.
 | Fit, pan and zoom | `F` fits the tree, drag to pan, scroll to zoom |
 | Toggle the inspector | `I` |
 | Errors as you type | Problems in the program are underlined in the editor before you run it |
+| Share a run | Share copies a link that opens the same program, semantics and step |
+| Save the tree as SVG | Save SVG downloads the tree at the current step, styled as on screen |
 
 ## Running with Docker
 

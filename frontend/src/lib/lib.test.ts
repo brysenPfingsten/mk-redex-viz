@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Term, TreeNode } from '../types';
 import { autoCollapse, FOCUS_STEPS, focusOn, hiddenStats } from './collapse';
+import { readHash, shareHash } from './share';
 import { offsetToPosition } from './source';
 import { parseTaggedText } from './tagged';
 import { nodeLabel, walkChanges } from './labels';
@@ -371,5 +372,20 @@ describe('walking goals', () => {
     expect(label(true)).toBe('(== dog cat)');
     expect(walkChanges(goal, names)).toBe(true);
     expect(walkChanges({ ...goal, state: undefined }, names)).toBe(false);
+  });
+});
+
+describe('share links', () => {
+  it('round-trips a program, semantics and step through the URL fragment', async () => {
+    const code = "(defrel (f x) (== x 'λ))\n; comment with \"quotes\" & spaces\n(run* (q) (f q))\n";
+    const hash = await shareHash({ code, model: 'dmitry', step: 37 });
+    expect(hash).toMatch(/^#p=[A-Za-z0-9_-]+&m=dmitry&s=37$/);
+    expect(await readHash(hash)).toEqual({ code, model: 'dmitry', step: 37 });
+    expect(await readHash(await shareHash({ code, model: 'dfs' }))).toEqual({ code, model: 'dfs' });
+  });
+
+  it('ignores fragments that are not share links', async () => {
+    expect(await readHash('')).toBeNull();
+    expect(await readHash('#p=not-deflate&m=dfs')).toBeNull();
   });
 });

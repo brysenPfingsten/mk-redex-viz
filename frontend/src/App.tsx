@@ -6,6 +6,7 @@ import { Inspector } from './components/Inspector';
 import { SplitPane } from './components/SplitPane';
 import { DELAYS, Timeline } from './components/Timeline';
 import { TreeView, type TreeViewHandle } from './components/TreeView';
+import { readHash, shareHash } from './lib/share';
 import { useProgramCheck } from './hooks/useProgramCheck';
 import { callStart, useRun } from './hooks/useRun';
 import { autoCollapse, FOCUS_HISTORY, focusOn } from './lib/collapse';
@@ -111,6 +112,55 @@ export default function App() {
     setPlaying(false);
     const init = await run.start(code, modelId);
     if (init) select(init.tree);
+  };
+
+  const { start: startProgram, seekStep } = run;
+  useEffect(() => {
+    let cancelled = false;
+    const open = async () => {
+      const shared = await readHash(window.location.hash);
+      if (!shared || cancelled) return;
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      const model = FALLBACK_MODELS.some((m) => m.id === shared.model) ? shared.model : FALLBACK_MODELS[0].id;
+      setPlaying(false);
+      setCode(shared.code);
+      setModelId(model);
+      const init = await startProgram(shared.code, model);
+      if (init) {
+        select(init.tree);
+        if (shared.step) seekStep(shared.step);
+      }
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('hashchange', open);
+    };
+  }, [startProgram, seekStep, select, setCode, setModelId]);
+
+  const saveSvg = () => {
+    const text = treeRef.current?.exportSvg();
+    if (!text || !running) return;
+    const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `minikanren-step-${running.cursor}.svg`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const [shared, setShared] = useState<'idle' | 'copied'>('idle');
+  const shareLink = async () => {
+    const hash = await shareHash({ code, model: modelId, step: running?.cursor });
+    const url = `${window.location.origin}${window.location.pathname}${hash}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShared('copied');
+      setTimeout(() => setShared('idle'), 1500);
+    } catch {
+      window.prompt('Copy this link', url);
+    }
   };
 
   const stopRun = () => {
@@ -327,6 +377,9 @@ export default function App() {
             <button onClick={() => treeRef.current?.fit()} title="Fit tree to view (F)">
               Fit
             </button>
+            <button onClick={saveSvg} title="Download the tree at this step as an SVG file">
+              Save SVG
+            </button>
             <label className="check" title="Pan to the part of the tree that changed">
               <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
               Follow
@@ -344,6 +397,9 @@ export default function App() {
             </button>
           </>
         )}
+        <button onClick={shareLink} title="Copy a link to this program, semantics and step">
+          {shared === 'copied' ? 'Link copied' : 'Share'}
+        </button>
         <Help />
         <button className="icon" onClick={() => setDark((d) => !d)} title="Toggle dark mode" aria-label="Toggle dark mode">
           {dark ? '☀' : '☾'}

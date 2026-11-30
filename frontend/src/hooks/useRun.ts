@@ -13,6 +13,7 @@ const SEEK_LIMIT = 3000;
 export type Seek =
   | { kind: 'next' }
   | { kind: 'answer'; from: number; startLength: number }
+  | { kind: 'index'; index: number }
   | ({ kind: 'call'; from: number; startLength: number; scanned: number; toCompletion: boolean } & CallTarget);
 
 export interface Running {
@@ -51,6 +52,7 @@ type Action =
   | { type: 'nextAnswer' }
   | { type: 'prevAnswer' }
   | { type: 'stepOver'; target: CallTarget; toCompletion: boolean }
+  | { type: 'seekStep'; index: number }
   | { type: 'reset' }
   | { type: 'dismissError' };
 
@@ -71,6 +73,10 @@ function resolveSeek(s: Running): Running {
     return s.done ? { ...s, seek: null } : s;
   }
   if (seek.kind === 'call') return resolveCall(s, seek);
+  if (seek.kind === 'index') {
+    if (s.steps.length > seek.index) return { ...moveTo(s, seek.index), seek: null };
+    return s.done ? { ...moveTo(s, s.steps.length - 1), seek: null } : s;
+  }
   const base = s.steps[seek.from].answers;
   const hit = s.steps.findIndex((st, i) => i > seek.from && st.answers > base);
   if (hit >= 0) return { ...moveTo(s, hit), seek: null };
@@ -158,6 +164,8 @@ function reducer(s: RunState, a: Action): RunState {
       return { ...moveTo(s, s.cursor - 1), seek: null };
     case 'nextAnswer':
       return resolveSeek({ ...s, seek: { kind: 'answer', from: s.cursor, startLength: s.steps.length } });
+    case 'seekStep':
+      return resolveSeek({ ...s, seek: { kind: 'index', index: a.index } });
     case 'stepOver':
       return resolveSeek({
         ...s,
@@ -216,6 +224,7 @@ export function useRun() {
     prev: useCallback(() => dispatch({ type: 'prev' }), []),
     nextAnswer: useCallback(() => dispatch({ type: 'nextAnswer' }), []),
     prevAnswer: useCallback(() => dispatch({ type: 'prevAnswer' }), []),
+    seekStep: useCallback((index: number) => dispatch({ type: 'seekStep', index }), []),
     stepOver: useCallback(
       (target: CallTarget, toCompletion: boolean) => dispatch({ type: 'stepOver', target, toCompletion }),
       [],
