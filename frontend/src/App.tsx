@@ -177,6 +177,17 @@ export default function App() {
 
   const overTarget = running && selectedNode ? stepOverTarget(selectedNode) : null;
   const enclosingCall = selectedNode ? callOf(selectedNode) : undefined;
+  const [previewCall, setPreviewCall] = useState<number | undefined>(undefined);
+  const regionCall = previewCall !== undefined && previewCall === enclosingCall ? previewCall : undefined;
+  const preview = (call: number | null | undefined) =>
+    call === null || call === undefined
+      ? {}
+      : {
+          onMouseEnter: () => setPreviewCall(call),
+          onMouseLeave: () => setPreviewCall(undefined),
+          onFocus: () => setPreviewCall(call),
+          onBlur: () => setPreviewCall(undefined),
+        };
   const backStart = running && enclosingCall !== undefined ? callStart(running.steps, enclosingCall) : null;
 
   const stepOver = useCallback(
@@ -256,7 +267,7 @@ export default function App() {
       queryVars={running.queryVars}
       selectedId={selectedNode ? nodeId(selectedNode) : null}
       goalHighlight={goalHighlight}
-      regionCall={enclosingCall}
+      regionCall={regionCall}
       collapsed={collapsed}
       onToggle={toggleFold}
       walk={walkGoals}
@@ -379,17 +390,29 @@ export default function App() {
                     (overTarget || backStart !== null) && (
                       <>
                         {overTarget && (
-                          <button onClick={() => stepOver(false)} title="Run until this call finishes or pauses at a delay (Shift+→)">
+                          <button
+                            onClick={() => stepOver(false)}
+                            title="Run until this call finishes or pauses at a delay (Shift+→)"
+                            {...preview(overTarget.call)}
+                          >
                             {overTarget.call === null ? '⤼ Step over call' : '⤼ Finish this call'}
                           </button>
                         )}
                         {overTarget && (
-                          <button onClick={() => stepOver(true)} title="Run until this call has nothing left to do, delays included">
+                          <button
+                            onClick={() => stepOver(true)}
+                            title="Run until this call has nothing left to do, delays included"
+                            {...preview(overTarget.call)}
+                          >
                             ⇥ Run call to end
                           </button>
                         )}
                         {backStart !== null && (
-                          <button onClick={backToCall} title="Go back to just before the enclosing call started (Shift+←)">
+                          <button
+                            onClick={backToCall}
+                            title="Go back to just before the enclosing call started (Shift+←)"
+                            {...preview(enclosingCall)}
+                          >
                             ⤺ Back to call start
                           </button>
                         )}
