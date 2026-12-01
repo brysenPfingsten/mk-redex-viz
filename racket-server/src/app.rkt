@@ -9,7 +9,6 @@
          redex/reduction-semantics
          "definitions.rkt"
          (prefix-in mmk:    "reduction-relations/reduction-relations.rkt")
-         (prefix-in dmitry: "reduction-relations/dmitry-and-dmitry.rkt")
          (prefix-in dfs:    "reduction-relations/dfs.rkt")
          "encode.rkt"
          "transpiler.rkt"
@@ -30,8 +29,7 @@
 
 (define models
   (list (model "microKanren" "µKanren"       mmk:step-once)
-        (model "dfs"         "DFS"           dfs:step-once)
-        (model "dmitry"      "Dmitry et al." dmitry:step-once)))
+        (model "dfs"         "DFS"           dfs:step-once)))
 
 (define MAX-STEPS-PER-REQUEST 500)
 (define STEP-TIME-BUDGET-MS 300)

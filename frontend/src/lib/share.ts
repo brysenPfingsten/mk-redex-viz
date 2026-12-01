@@ -21,7 +21,7 @@ async function pipe(bytes: Uint8Array, stream: CompressionStream | Decompression
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 
-/** The URL fragment for a shared run, e.g. `#p=…&m=dmitry&s=37`. */
+/** The URL fragment for a shared run, e.g. `#p=…&m=dfs&s=37`. */
 export async function shareHash({ code, model, step }: Shared): Promise<string> {
   const packed = await pipe(new TextEncoder().encode(code), new CompressionStream('deflate-raw'));
   const params = new URLSearchParams({ p: toBase64Url(packed), m: model });

@@ -12,7 +12,7 @@ through a program's search tree one reduction at a time.
 | Step forward and back | `→` / `←`, the timeline slider, or `Space` to play with the delay set next to the controls |
 | Jump between answers | `]` / `[` |
 | First or last computed step | `Home` / `End` |
-| Choose the semantics | The menu next to Run: µKanren, DFS, or Dmitry et al. |
+| Choose the semantics | The menu next to Run: µKanren or DFS |
 | Inspect a state | Click a node to see its current answer, bindings, disequalities and unification trail |
 | Trace goals to the program | Selecting a node highlights its goal in the editor, and clicking the editor highlights the nodes it produced |
 | Step over a relation call | `Shift+→` runs the selected call until it finishes or pauses at a delay, and `Shift+←` returns to where it started |

@@ -18,7 +18,6 @@ import type { Model, TreeNode } from './types';
 const FALLBACK_MODELS: Model[] = [
   { id: 'microKanren', label: 'µKanren' },
   { id: 'dfs', label: 'DFS' },
-  { id: 'dmitry', label: 'Dmitry et al.' },
 ];
 
 /** Path from the root to the first node satisfying pred, or null. */

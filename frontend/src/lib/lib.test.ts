@@ -378,9 +378,9 @@ describe('walking goals', () => {
 describe('share links', () => {
   it('round-trips a program, semantics and step through the URL fragment', async () => {
     const code = "(defrel (f x) (== x 'λ))\n; comment with \"quotes\" & spaces\n(run* (q) (f q))\n";
-    const hash = await shareHash({ code, model: 'dmitry', step: 37 });
-    expect(hash).toMatch(/^#p=[A-Za-z0-9_-]+&m=dmitry&s=37$/);
-    expect(await readHash(hash)).toEqual({ code, model: 'dmitry', step: 37 });
+    const hash = await shareHash({ code, model: 'dfs', step: 37 });
+    expect(hash).toMatch(/^#p=[A-Za-z0-9_-]+&m=dfs&s=37$/);
+    expect(await readHash(hash)).toEqual({ code, model: 'dfs', step: 37 });
     expect(await readHash(await shareHash({ code, model: 'dfs' }))).toEqual({ code, model: 'dfs' });
   });
 
