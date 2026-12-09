@@ -3,7 +3,8 @@
          json
          "../src/app.rkt"
          "../src/encode.rkt"
-         "../src/transpiler.rkt")
+         "../src/transpiler.rkt"
+         (only-in "test-regressions.rkt" SHADOWING-PROGRAMS))
 
 (provide APP)
 
@@ -75,6 +76,10 @@ EOF
       (check-false (null? seen) (format "~a: no tree nodes seen" (model-id m)))
       (for ([n seen])
         (check-regexp-match #rx"^[cd][0-9]+$" (hash-ref n 'id "") (format "~a ~a" (model-id m) (hash-ref n 'type))))))
+
+  (test-case "programs that reuse a variable name step to the end through the API"
+    (for* ([m models] [case SHADOWING-PROGRAMS])
+      (check-not-exn (λ () (final-tree (car case) (model-id m))) (format "~a: ~a" (model-id m) (car case)))))
 
   (test-case "numbers are sent as Racket prints them"
     (define t (final-tree "(run* (q) (== q '(-1/2 2.5 1+2i 123456789012345678901234567890)))" "microKanren"))

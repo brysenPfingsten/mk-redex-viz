@@ -103,7 +103,7 @@
 
   ;---------------------Binding Forms--------------------
   #:binding-forms
-  (∃ (x ...) g #:refers-to (shadow x ...))
+  (∃ (x ...) g #:refers-to (shadow x ...) o)
   (e #:refers-to (shadow r ...) ((r (x ...) g #:refers-to (shadow x ...)) ...) #:refers-to (shadow r ...))
 )
 

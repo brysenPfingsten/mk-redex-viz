@@ -7,7 +7,7 @@
          "../src/transpiler.rkt"
          (prefix-in mmk: "../src/reduction-relations/reduction-relations.rkt"))
 
-(provide REIFICATION)
+(provide REIFICATION reified->sexp)
 
 ;; reified->sexp: reified -> s-expression, e.g. (_.0 (=/= ((_.0 cat))))
 (define (term->sexp t)
